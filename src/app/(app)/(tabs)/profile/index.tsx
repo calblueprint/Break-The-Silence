@@ -74,11 +74,16 @@ export default function ProfileScreen() {
             </View>
           </Pressable>
 
-          <Pressable style={styles.featureCard}>
+          <Pressable
+            style={styles.featureCard}
+            onPress={() =>
+              router.push('/(app)/(tabs)/profile/trusted-contacts')
+            }
+          >
             <View style={styles.featureCardText}>
               <Text style={styles.featureCardTitle}>Trusted contacts</Text>
               <Text style={styles.featureCardSubtitle}>
-                2 people can receive what you share
+                People you trust, kept privately in this app
               </Text>
             </View>
             <View style={styles.featureCardIcon}>
