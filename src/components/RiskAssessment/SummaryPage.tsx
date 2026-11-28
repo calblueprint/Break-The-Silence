@@ -7,6 +7,8 @@ interface SummaryPageProps {
   yesCount: number;
   questions: readonly string[];
   answers: readonly (boolean | undefined)[];
+  onRestart: () => void;
+  onGoBack: () => void;
   onExit: () => void;
 }
 
@@ -14,6 +16,8 @@ export default function SummaryPage({
   yesCount,
   questions,
   answers,
+  onRestart,
+  onGoBack,
   onExit,
 }: SummaryPageProps) {
   const [reviewVisible, setReviewVisible] = useState(false);
@@ -50,6 +54,32 @@ export default function SummaryPage({
                 Review answers
               </Text>
             </Pressable>
+            <View style={styles.summaryNavigationRow}>
+              <Pressable
+                accessibilityRole="button"
+                onPress={onGoBack}
+                style={[
+                  styles.summaryExitButton,
+                  styles.summaryNavigationButton,
+                ]}
+              >
+                <Text numberOfLines={1} style={styles.summaryExitButtonLabel}>
+                  Go back
+                </Text>
+              </Pressable>
+              <Pressable
+                accessibilityRole="button"
+                onPress={onRestart}
+                style={[
+                  styles.summaryExitButton,
+                  styles.summaryNavigationButton,
+                ]}
+              >
+                <Text numberOfLines={1} style={styles.summaryExitButtonLabel}>
+                  Restart quiz
+                </Text>
+              </Pressable>
+            </View>
             <Pressable
               accessibilityRole="button"
               onPress={onExit}

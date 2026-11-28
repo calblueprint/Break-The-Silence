@@ -26,6 +26,11 @@ export default function RiskAssessmentScreen() {
     setQuestionNumber(current => current + 1);
   }
 
+  function handleRestart() {
+    setAnswers([]);
+    setQuestionNumber(1);
+  }
+
   const yesCount = answers.filter(answer => answer === true).length;
   const conclusionNumber = questions.length + 1;
 
@@ -52,6 +57,8 @@ export default function RiskAssessmentScreen() {
           yesCount={yesCount}
           questions={questions}
           answers={answers}
+          onRestart={handleRestart}
+          onGoBack={() => setQuestionNumber(questions.length)}
           onExit={() => router.replace('/(app)/(tabs)/home')}
         />
       )}

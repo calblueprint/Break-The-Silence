@@ -166,6 +166,13 @@ export default StyleSheet.create({
     gap: 12,
     marginTop: 16,
   },
+  summaryNavigationRow: {
+    flexDirection: 'row',
+    gap: 12,
+  },
+  summaryNavigationButton: {
+    flex: 1,
+  },
   summaryReviewButton: {
     minHeight: 52,
     alignItems: 'center',
