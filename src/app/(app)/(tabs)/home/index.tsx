@@ -10,7 +10,7 @@ import {
   View,
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
-import { Link } from 'expo-router';
+import { Link, useRouter } from 'expo-router';
 import { Feather, Ionicons } from '@expo/vector-icons';
 import colors from '@/styles/colors';
 import styles from '@/styles/homeStyles';
@@ -67,6 +67,7 @@ function QuickLink({ label, icon, href }: QuickLinkItem) {
 }
 
 export default function App() {
+  const router = useRouter();
   const [searchTerm, setSearchTerm] = useState('');
   const normalizedSearchTerm = searchTerm.trim().toLowerCase();
   const filteredSearchableItems = searchableItemsList.filter(
@@ -167,9 +168,9 @@ export default function App() {
                   </Text>
                 </View>
               </View>
-              {/* Placeholder: the check-in flow doesn't exist yet */}
               <Pressable
                 accessibilityRole="button"
+                onPress={() => router.push('/home/riskAssessment')}
                 style={({ pressed }) => [
                   styles['primary-button'],
                   pressed && styles['primary-button-pressed'],
