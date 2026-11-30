@@ -7,6 +7,15 @@ import {
 import { getDocumentUploadError } from '../../../src/utils/documentUploadErrors';
 import supabase from '../client';
 
+export type DocumentFolder = 'confidential' | 'everyday' | 'evidence';
+
+export interface DocumentShareRecord {
+  id: string;
+  file_path: string;
+  shared_with_id: string;
+  created_at: string;
+}
+
 function logNameError(error: unknown) {
   const { code, status } = getDocumentUploadError(error);
   console.warn('Document name could not be saved or loaded', { code, status });
@@ -34,11 +43,13 @@ async function readUploadedDocumentName(fullPath: string) {
   }
 }
 
-async function saveDocumentName(
+async function saveDocumentMetadata(
   ownerId: string,
   objectId: string,
   fullPath: string,
   name: string,
+  folder: DocumentFolder = 'everyday',
+  notes: string | null = null,
 ) {
   const { data, error } = await supabase
     .from('document_names')
@@ -48,13 +59,20 @@ async function saveDocumentName(
         owner_id: ownerId,
         file_path: fullPath,
         display_name: validateDocumentName(name),
+        folder,
+        notes: notes?.trim() || null,
+        updated_at: new Date().toISOString(),
       },
       { onConflict: 'file_path' },
     )
-    .select('display_name')
+    .select('display_name, folder, notes')
     .single();
   if (error) throw error;
-  return data.display_name as string;
+  return data as {
+    display_name: string;
+    folder: DocumentFolder;
+    notes: string | null;
+  };
 }
 
 export async function renameDocument(
@@ -81,17 +99,118 @@ export async function renameDocument(
     throw new Error('Only the owner can rename this document.');
   }
   try {
-    return await saveDocumentName(user.id, objectId, fullPath, name);
+    const { data, error } = await supabase
+      .from('document_names')
+      .update({
+        display_name: name,
+        updated_at: new Date().toISOString(),
+      })
+      .eq('file_path', fullPath)
+      .eq('owner_id', user.id)
+      .select('display_name')
+      .maybeSingle();
+
+    if (error) throw error;
+    if (data?.display_name) return data.display_name as string;
+
+    const created = await saveDocumentMetadata(
+      user.id,
+      objectId,
+      fullPath,
+      name,
+    );
+    return created.display_name;
   } catch (error) {
     logNameError(error);
     throw new Error('Could not save the new name. Please try again.');
   }
 }
 
+export async function moveDocumentToFolder(
+  fullPath: string,
+  objectId: string,
+  displayName: string,
+  folder: DocumentFolder,
+) {
+  const {
+    data: { user },
+    error: authError,
+  } = await supabase.auth.getUser();
+  if (authError || !user) {
+    throw new Error('Sign in again to move this document.');
+  }
+  if (!objectId || !fullPath.startsWith(`${user.id}/`)) {
+    throw new Error('Only the owner can move this document.');
+  }
+
+  const { data, error } = await supabase
+    .from('document_names')
+    .update({
+      folder,
+      updated_at: new Date().toISOString(),
+    })
+    .eq('file_path', fullPath)
+    .eq('owner_id', user.id)
+    .select('folder')
+    .maybeSingle();
+
+  if (error) throw error;
+  if (data?.folder) return data.folder as DocumentFolder;
+
+  const created = await saveDocumentMetadata(
+    user.id,
+    objectId,
+    fullPath,
+    displayName,
+    folder,
+  );
+  return created.folder;
+}
+
+export async function updateDocumentDetails(
+  fullPath: string,
+  objectId: string,
+  updates: {
+    displayName: string;
+    folder: DocumentFolder;
+    notes?: string | null;
+  },
+) {
+  const name = validateDocumentName(updates.displayName);
+  const storedName = fullPath.split('/').pop() ?? '';
+  if (
+    getDocumentNameParts(name).extension !==
+    getDocumentNameParts(storedName).extension
+  ) {
+    throw new Error('Keep the original file extension.');
+  }
+  const {
+    data: { user },
+    error: authError,
+  } = await supabase.auth.getUser();
+  if (authError || !user) {
+    throw new Error('Sign in again to edit this document.');
+  }
+  if (!objectId || !fullPath.startsWith(`${user.id}/`)) {
+    throw new Error('Only the owner can edit this document.');
+  }
+
+  return saveDocumentMetadata(
+    user.id,
+    objectId,
+    fullPath,
+    name,
+    updates.folder,
+    updates.notes ?? null,
+  );
+}
+
 export async function uploadFileToSupabase(
   uri: string,
   fileName: string,
   mimeType: string,
+  folder: DocumentFolder = 'everyday',
+  notes: string | null = null,
 ) {
   try {
     const {
@@ -135,11 +254,13 @@ export async function uploadFileToSupabase(
     // Name persistence must not turn a successful upload into a failed upload
     // if an environment has not applied the document_names migration yet.
     try {
-      await saveDocumentName(
+      await saveDocumentMetadata(
         user.id,
         data.id,
         data.path,
         fileName.replace(/^SENSITIVE_/, ''),
+        folder,
+        notes,
       );
     } catch (nameError) {
       logNameError(nameError);
@@ -168,6 +289,8 @@ export async function fetchUploadedFiles() {
     ...file,
     fullPath: `${user.id}/${file.name}`,
     isShared: false,
+    folder: 'everyday' as DocumentFolder,
+    notes: null as string | null,
   }));
 
   const { data: sharedRecords, error: sharedError } = await supabase
@@ -186,21 +309,25 @@ export async function fetchUploadedFiles() {
     if (ext === 'jpg' || ext === 'jpeg') mime = 'image/jpeg';
     else if (ext === 'png') mime = 'image/png';
     else if (ext === 'gif') mime = 'image/gif';
+    else if (ext === 'pdf') mime = 'application/pdf';
 
     return {
       id: record.id,
       name: fileName,
       fullPath: record.file_path,
       isShared: true,
+      folder: 'everyday' as DocumentFolder,
+      notes: null as string | null,
       metadata: { mimetype: mime },
     };
   });
 
   const files = [...myFiles, ...sharedFiles];
   if (files.length === 0) return files;
+
   const { data: names, error: namesError } = await supabase
     .from('document_names')
-    .select('file_path, display_name')
+    .select('file_path, display_name, folder, notes')
     .in(
       'file_path',
       files.map(file => file.fullPath),
@@ -208,16 +335,25 @@ export async function fetchUploadedFiles() {
   if (namesError) {
     logNameError(namesError);
   }
-  const displayNames = new Map(
+  const metaByPath = new Map(
     (names ?? []).map(record => [
       record.file_path,
-      record.display_name as string,
+      {
+        displayName: record.display_name as string,
+        folder: (record.folder as DocumentFolder) ?? 'everyday',
+        notes: (record.notes as string | null) ?? null,
+      },
     ]),
   );
-  const namedFiles = files.map(file => ({
-    ...file,
-    displayName: displayNames.get(file.fullPath),
-  }));
+  const namedFiles = files.map(file => {
+    const meta = metaByPath.get(file.fullPath);
+    return {
+      ...file,
+      displayName: meta?.displayName,
+      folder: meta?.folder ?? 'everyday',
+      notes: meta?.notes ?? null,
+    };
+  });
   // A name chosen before upload is already stored with the file and does not
   // depend on the optional document_names table. Limit concurrent info calls.
   for (let start = 0; start < namedFiles.length; start += 5) {
@@ -241,6 +377,8 @@ export async function getSecureFileUrl(fullPath: string) {
 }
 
 export async function deleteFileFromSupabase(fullPath: string) {
+  await supabase.from('document_shares').delete().eq('file_path', fullPath);
+
   const { error } = await supabase.storage
     .from('documents_poc')
     .remove([fullPath]);
@@ -264,6 +402,29 @@ export async function shareFileWithUser(
   });
 
   if (error) throw error;
+}
+
+export async function fetchDocumentShares(
+  fullPath?: string,
+): Promise<DocumentShareRecord[]> {
+  const {
+    data: { user },
+  } = await supabase.auth.getUser();
+  if (!user) return [];
+
+  let query = supabase
+    .from('document_shares')
+    .select('id, file_path, shared_with_id, created_at')
+    .eq('owner_id', user.id)
+    .order('created_at', { ascending: false });
+
+  if (fullPath) {
+    query = query.eq('file_path', fullPath);
+  }
+
+  const { data, error } = await query;
+  if (error) throw error;
+  return (data ?? []) as DocumentShareRecord[];
 }
 
 export async function removeSharedFile(shareId: string) {

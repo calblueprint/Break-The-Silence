@@ -1,5 +1,6 @@
 import type { ComponentProps } from 'react';
-import { useCallback, useEffect, useRef, useState } from 'react';
+import type { DocumentFolder } from '../../../../../../api/supabase/storage/documents';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   ActivityIndicator,
   Alert,
@@ -35,8 +36,10 @@ import {
   deleteFileFromSupabase,
   fetchUploadedFiles,
   getSecureFileUrl,
+  moveDocumentToFolder,
   removeSharedFile,
   renameDocument,
+  updateDocumentDetails,
   uploadFileToSupabase,
 } from '../../../../../../api/supabase/storage/documents';
 
@@ -45,12 +48,48 @@ interface UploadedFile {
   name: string;
   displayName?: string;
   fullPath: string;
+  folder: DocumentFolder;
+  notes?: string | null;
   metadata?: {
     mimetype?: string;
     size?: number;
   };
   isShared?: boolean;
 }
+
+interface FolderConfig {
+  id: DocumentFolder;
+  label: string;
+  icon: ComponentProps<typeof Feather>['name'];
+  description: string;
+}
+
+const FOLDERS: FolderConfig[] = [
+  {
+    id: 'confidential',
+    label: 'Confidential',
+    icon: 'lock',
+    description: 'Sensitive IDs, legal paperwork, and private records',
+  },
+  {
+    id: 'everyday',
+    label: 'Everyday',
+    icon: 'folder',
+    description: 'Leases, receipts, and general personal documents',
+  },
+  {
+    id: 'evidence',
+    label: 'Evidence',
+    icon: 'camera',
+    description: 'Photos, screenshots, and incident documentation',
+  },
+];
+
+const FOLDER_LABELS: Record<DocumentFolder, string> = {
+  confidential: 'Confidential',
+  everyday: 'Everyday',
+  evidence: 'Evidence',
+};
 
 export default function MyDocumentsScreen() {
   const router = useRouter();
@@ -66,6 +105,10 @@ export default function MyDocumentsScreen() {
   );
 
   const [files, setFiles] = useState<UploadedFile[]>([]);
+  const [activeFolder, setActiveFolder] = useState<DocumentFolder | null>(null);
+  const [searchQuery, setSearchQuery] = useState('');
+  const [showAllRecent, setShowAllRecent] = useState(false);
+
   const [viewerVisible, setViewerVisible] = useState(false);
   const [currentViewUrl, setCurrentViewUrl] = useState<string | null>(null);
   const [currentMimeType, setCurrentMimeType] = useState<string | undefined>(
@@ -78,12 +121,25 @@ export default function MyDocumentsScreen() {
     DocumentPicker.DocumentPickerAsset[]
   >([]);
   const [uploadModalVisible, setUploadModalVisible] = useState(false);
+  const [uploadFolder, setUploadFolder] = useState<DocumentFolder>('everyday');
   const [isSensitiveUpload, setIsSensitiveUpload] = useState(false);
   const [loading, setLoading] = useState(false);
   const [isDeleting, setIsDeleting] = useState(false);
   const [editingUploadIndex, setEditingUploadIndex] = useState<number | null>(
     null,
   );
+
+  // Move folder modal state
+  const [movingFile, setMovingFile] = useState<UploadedFile | null>(null);
+  const [isMoving, setIsMoving] = useState(false);
+
+  // Edit details modal state
+  const [editingFile, setEditingFile] = useState<UploadedFile | null>(null);
+  const [editName, setEditName] = useState('');
+  const [editFolder, setEditFolder] = useState<DocumentFolder>('everyday');
+  const [editNotes, setEditNotes] = useState('');
+  const [editError, setEditError] = useState<string | null>(null);
+  const [isSavingEdit, setIsSavingEdit] = useState(false);
 
   const closeViewer = useCallback(() => {
     currentFullPathRef.current = null;
@@ -101,10 +157,25 @@ export default function MyDocumentsScreen() {
     setEditingUploadIndex(null);
   }, []);
 
+  const closeMoveModal = useCallback(() => {
+    setMovingFile(null);
+    setIsMoving(false);
+  }, []);
+
+  const closeEditModal = useCallback(() => {
+    setEditingFile(null);
+    setEditName('');
+    setEditNotes('');
+    setEditError(null);
+    setIsSavingEdit(false);
+  }, []);
+
   const handleSafeExit = () => {
     // Close native modals before navigation, and ignore pending async results.
     exitRequested.current = true;
     closeUploadModal();
+    closeMoveModal();
+    closeEditModal();
     closeViewer();
     setFiles([]);
     setLoading(false);
@@ -123,6 +194,45 @@ export default function MyDocumentsScreen() {
     void loadFiles();
   }, [loadFiles]);
 
+  const folderCounts = useMemo(() => {
+    const counts: Record<DocumentFolder, number> = {
+      confidential: 0,
+      everyday: 0,
+      evidence: 0,
+    };
+    for (const file of files) {
+      if (!file.isShared && file.folder in counts) {
+        counts[file.folder] += 1;
+      }
+    }
+    return counts;
+  }, [files]);
+
+  const normalizedQuery = searchQuery.trim().toLowerCase();
+
+  const visibleFiles = useMemo(() => {
+    let list = files;
+    if (activeFolder) {
+      list = list.filter(
+        file => !file.isShared && file.folder === activeFolder,
+      );
+    }
+    if (normalizedQuery) {
+      list = list.filter(file => {
+        const displayName = getDocumentDisplayName(file).toLowerCase();
+        const notes = (file.notes ?? '').toLowerCase();
+        return (
+          displayName.includes(normalizedQuery) ||
+          notes.includes(normalizedQuery)
+        );
+      });
+    }
+    if (!activeFolder && !normalizedQuery && !showAllRecent) {
+      return list.slice(0, 5);
+    }
+    return list;
+  }, [files, activeFolder, normalizedQuery, showAllRecent]);
+
   const handleSelectFiles = async () => {
     try {
       const result = await DocumentPicker.getDocumentAsync({
@@ -134,6 +244,7 @@ export default function MyDocumentsScreen() {
       if (result.canceled || !isActive()) return;
 
       setSelectedUploads(result.assets);
+      setUploadFolder(activeFolder ?? 'everyday');
       setIsSensitiveUpload(true);
       setUploadModalVisible(true);
     } catch (error) {
@@ -170,6 +281,7 @@ export default function MyDocumentsScreen() {
           file.uri,
           finalFileName,
           file.mimeType ?? 'application/octet-stream',
+          uploadFolder,
         );
         uploadedCount += 1;
       } catch (err) {
@@ -270,6 +382,87 @@ export default function MyDocumentsScreen() {
     }
   };
 
+  const handleMoveFile = async (targetFolder: DocumentFolder) => {
+    if (!movingFile || !movingFile.id || isMoving || !isActive()) return;
+    if (movingFile.folder === targetFolder) {
+      closeMoveModal();
+      return;
+    }
+    setIsMoving(true);
+    try {
+      const updatedFolder = await moveDocumentToFolder(
+        movingFile.fullPath,
+        movingFile.id,
+        getDocumentDisplayName(movingFile),
+        targetFolder,
+      );
+      if (!isActive()) return;
+      setFiles(previous =>
+        previous.map(item =>
+          item.fullPath === movingFile.fullPath
+            ? { ...item, folder: updatedFolder }
+            : item,
+        ),
+      );
+      closeMoveModal();
+    } catch (error) {
+      if (!isActive()) return;
+      console.error(error);
+      Alert.alert('Error', 'Could not move file. Please try again.');
+      setIsMoving(false);
+    }
+  };
+
+  const openEditDetails = (file: UploadedFile) => {
+    setEditingFile(file);
+    setEditName(getDocumentDisplayName(file));
+    setEditFolder(file.folder);
+    setEditNotes(file.notes ?? '');
+    setEditError(null);
+  };
+
+  const handleSaveDetails = async () => {
+    if (!editingFile || !editingFile.id || isSavingEdit || !isActive()) return;
+    setIsSavingEdit(true);
+    setEditError(null);
+    try {
+      const updated = await updateDocumentDetails(
+        editingFile.fullPath,
+        editingFile.id,
+        {
+          displayName: editName,
+          folder: editFolder,
+          notes: editNotes,
+        },
+      );
+      if (!isActive()) return;
+      setFiles(previous =>
+        previous.map(item =>
+          item.fullPath === editingFile.fullPath
+            ? {
+                ...item,
+                displayName: updated.display_name,
+                folder: updated.folder,
+                notes: updated.notes,
+              }
+            : item,
+        ),
+      );
+      if (currentFullPathRef.current === editingFile.fullPath) {
+        setCurrentFileName(updated.display_name);
+      }
+      closeEditModal();
+    } catch (error) {
+      if (!isActive()) return;
+      setEditError(
+        error instanceof Error
+          ? error.message
+          : 'Could not save document details.',
+      );
+      setIsSavingEdit(false);
+    }
+  };
+
   const handleShareFile = () => {
     if (!isActive()) return;
     Alert.alert('Feature in progress');
@@ -295,73 +488,150 @@ export default function MyDocumentsScreen() {
   };
 
   const openFileOptions = (file: UploadedFile) => {
+    if (file.isShared) {
+      Alert.alert('Shared File Options', getDocumentDisplayName(file), [
+        { text: 'Cancel', style: 'cancel' },
+        {
+          text: 'Remove from my list',
+          style: 'destructive',
+          onPress: () => confirmDelete(file),
+        },
+      ]);
+      return;
+    }
+
     Alert.alert('File Options', getDocumentDisplayName(file), [
-      { text: 'Cancel', style: 'cancel' },
+      { text: 'Edit details', onPress: () => openEditDetails(file) },
+      { text: 'Move to folder', onPress: () => setMovingFile(file) },
       { text: 'Share', onPress: handleShareFile },
       {
         text: 'Delete',
         style: 'destructive',
         onPress: () => confirmDelete(file),
       },
+      { text: 'Cancel', style: 'cancel' },
     ]);
   };
 
   const currentFile = files.find(file => file.fullPath === currentFullPath);
+  const activeFolderConfig = activeFolder
+    ? FOLDERS.find(folder => folder.id === activeFolder)
+    : null;
+
+  const formatFileCount = (count: number) =>
+    `${count} ${count === 1 ? 'file' : 'files'}`;
 
   return (
     <View style={[styles.container, { paddingTop: insets.top }]}>
       <View style={styles.header}>
         <Pressable
           accessibilityRole="button"
-          onPress={() => router.back()}
+          onPress={() => {
+            if (activeFolder) {
+              setActiveFolder(null);
+              setSearchQuery('');
+            } else {
+              router.back();
+            }
+          }}
           style={guideDetailStyles.detailHeader}
         >
           <Feather name="arrow-left" size={20} color={colors.primary} />
-          <Text style={guideDetailStyles.detailHeaderLabel}>Profile</Text>
+          <Text style={guideDetailStyles.detailHeaderLabel}>
+            {activeFolder ? 'My Documents' : 'Profile'}
+          </Text>
         </Pressable>
       </View>
 
       <ScrollView contentContainerStyle={styles.scrollContent}>
-        <Text style={styles.title}>My Documents</Text>
-        <Text style={styles.subtitle}>Private unless you choose to share</Text>
+        <Text style={styles.title}>
+          {activeFolderConfig ? activeFolderConfig.label : 'My Documents'}
+        </Text>
+        <Text style={styles.subtitle}>
+          {activeFolderConfig
+            ? activeFolderConfig.description
+            : 'Private unless you choose to share'}
+        </Text>
 
         <View style={styles.searchContainer}>
           <Feather name="search" size={20} color={colors.navInactive} />
           <TextInput
-            placeholder="Search documents"
+            value={searchQuery}
+            onChangeText={setSearchQuery}
+            placeholder={
+              activeFolderConfig
+                ? `Search in ${activeFolderConfig.label}`
+                : 'Search documents'
+            }
             style={styles.searchInput}
             placeholderTextColor={colors.navInactive}
           />
+          {searchQuery.length > 0 && (
+            <Pressable
+              accessibilityRole="button"
+              accessibilityLabel="Clear search"
+              onPress={() => setSearchQuery('')}
+            >
+              <Feather name="x" size={18} color={colors.navInactive} />
+            </Pressable>
+          )}
         </View>
 
-        <Text style={styles.sectionTitle}>Folders</Text>
-        <View style={styles.cardWrapper}>
-          <FolderRow
-            icon="lock"
-            name="Confidential"
-            details="1 subfolder • 3 files"
-          />
-          <View style={styles.divider} />
-          <FolderRow icon="folder" name="Everyday" details="4 files" />
-          <View style={styles.divider} />
-          <FolderRow
-            icon="camera"
-            name="Evidence"
-            details="3 subfolders • 5 files"
-          />
-        </View>
+        {!activeFolder && !normalizedQuery && (
+          <>
+            <Text style={styles.sectionTitle}>Folders</Text>
+            <View style={styles.cardWrapper}>
+              {FOLDERS.map((folder, index) => (
+                <View key={folder.id}>
+                  <FolderRow
+                    icon={folder.icon}
+                    name={folder.label}
+                    details={formatFileCount(folderCounts[folder.id])}
+                    onPress={() => setActiveFolder(folder.id)}
+                  />
+                  {index < FOLDERS.length - 1 && (
+                    <View style={styles.divider} />
+                  )}
+                </View>
+              ))}
+            </View>
+          </>
+        )}
 
         <View style={styles.recentHeader}>
-          <Text style={styles.sectionTitle}>Recently added</Text>
-          <Text style={styles.seeAll}>See all</Text>
+          <Text style={styles.sectionTitle}>
+            {normalizedQuery
+              ? 'Search results'
+              : activeFolderConfig
+                ? formatFileCount(visibleFiles.length)
+                : 'Recently added'}
+          </Text>
+          {!activeFolder && !normalizedQuery && files.length > 5 && (
+            <Pressable
+              accessibilityRole="button"
+              onPress={() => setShowAllRecent(prev => !prev)}
+            >
+              <Text style={styles.seeAll}>
+                {showAllRecent ? 'Show less' : 'See all'}
+              </Text>
+            </Pressable>
+          )}
         </View>
 
         <View style={styles.cardWrapper}>
-          {files.length === 0 ? (
-            <Text style={styles.emptyText}>No files uploaded yet.</Text>
+          {visibleFiles.length === 0 ? (
+            <Text style={styles.emptyText}>
+              {normalizedQuery
+                ? 'No documents match your search.'
+                : activeFolderConfig
+                  ? `No files in ${activeFolderConfig.label} yet.`
+                  : 'No files uploaded yet.'}
+            </Text>
           ) : (
-            files.map((file, index) => (
-              <View key={file.id ?? file.name}>
+            visibleFiles.map((file, index) => (
+              <View
+                key={`${file.isShared ? 'shared' : 'own'}-${file.fullPath}`}
+              >
                 <View style={styles.fileRow}>
                   <Pressable
                     style={styles.fileOpenButton}
@@ -396,12 +666,22 @@ export default function MyDocumentsScreen() {
                       <Text numberOfLines={1} style={styles.fileRowTitle}>
                         {getDocumentDisplayName(file)}
                       </Text>
-                      <Text style={styles.fileRowDetails}>
+                      <Text numberOfLines={1} style={styles.fileRowDetails}>
                         {file.metadata?.mimetype
                           ?.split('/')[1]
                           ?.toUpperCase() ?? 'FILE'}{' '}
                         • {((file.metadata?.size ?? 0) / 1024).toFixed(0)} KB
+                        {file.isShared
+                          ? ' • Shared with you'
+                          : !activeFolder
+                            ? ` • ${FOLDER_LABELS[file.folder]}`
+                            : ''}
                       </Text>
+                      {!!file.notes && (
+                        <Text numberOfLines={1} style={styles.fileNotesPreview}>
+                          {file.notes}
+                        </Text>
+                      )}
                     </View>
                   </Pressable>
                   <Pressable
@@ -413,7 +693,9 @@ export default function MyDocumentsScreen() {
                     <Feather name="more-horizontal" size={20} color="#666" />
                   </Pressable>
                 </View>
-                {index < files.length - 1 && <View style={styles.divider} />}
+                {index < visibleFiles.length - 1 && (
+                  <View style={styles.divider} />
+                )}
               </View>
             ))
           )}
@@ -431,6 +713,7 @@ export default function MyDocumentsScreen() {
         <Text style={styles.uploadText}>Upload files</Text>
       </Pressable>
 
+      {/* Upload Modal */}
       <Modal
         visible={uploadModalVisible}
         animationType="slide"
@@ -451,7 +734,8 @@ export default function MyDocumentsScreen() {
           </View>
           <View style={styles.modalHeader}>
             <Text style={styles.modalTitle}>
-              Save {selectedUploads.length} files
+              Save {selectedUploads.length}{' '}
+              {selectedUploads.length === 1 ? 'file' : 'files'}
             </Text>
             <Pressable onPress={closeUploadModal} disabled={loading}>
               <Text style={styles.cancelText}>Cancel</Text>
@@ -514,6 +798,13 @@ export default function MyDocumentsScreen() {
               ))}
             </View>
 
+            <Text style={styles.fieldLabel}>Save to folder</Text>
+            <FolderPicker
+              selected={uploadFolder}
+              onSelect={setUploadFolder}
+              disabled={loading}
+            />
+
             <View style={styles.toggleCard}>
               <View style={styles.toggleTextContainer}>
                 <Text style={styles.toggleTitle}>Blur these photos</Text>
@@ -545,8 +836,175 @@ export default function MyDocumentsScreen() {
                 <ActivityIndicator color="white" />
               ) : (
                 <Text style={styles.saveButtonText}>
-                  Save {selectedUploads.length} files
+                  Save to {FOLDER_LABELS[uploadFolder]}
                 </Text>
+              )}
+            </Pressable>
+          </View>
+        </KeyboardAvoidingView>
+      </Modal>
+
+      {/* Move to Folder Modal */}
+      <Modal
+        visible={movingFile !== null}
+        animationType="slide"
+        presentationStyle="pageSheet"
+        onRequestClose={() => {
+          if (!isMoving) closeMoveModal();
+        }}
+      >
+        <View
+          style={[
+            styles.modalContainer,
+            { paddingTop: Math.max(insets.top, 20) },
+          ]}
+        >
+          <View style={styles.modalSafeExitRow}>
+            <SafeExitButton onExit={handleSafeExit} />
+          </View>
+          <View style={styles.modalHeader}>
+            <Text style={styles.modalTitle}>Move to folder</Text>
+            <Pressable onPress={closeMoveModal} disabled={isMoving}>
+              <Text style={styles.cancelText}>Cancel</Text>
+            </Pressable>
+          </View>
+
+          <View style={styles.modalScroll}>
+            {movingFile && (
+              <Text style={styles.modalSubtitle} numberOfLines={1}>
+                {getDocumentDisplayName(movingFile)}
+              </Text>
+            )}
+            <View style={styles.cardWrapper}>
+              {FOLDERS.map((folder, index) => {
+                const isCurrent = movingFile?.folder === folder.id;
+                return (
+                  <View key={folder.id}>
+                    <Pressable
+                      style={styles.fileRow}
+                      disabled={isMoving}
+                      onPress={() => handleMoveFile(folder.id)}
+                    >
+                      <View style={styles.fileIconBox}>
+                        <Feather
+                          name={folder.icon}
+                          size={20}
+                          color={colors.primary}
+                        />
+                      </View>
+                      <View style={styles.fileRowText}>
+                        <Text style={styles.fileRowTitle}>{folder.label}</Text>
+                        <Text style={styles.fileRowDetails}>
+                          {folder.description}
+                        </Text>
+                      </View>
+                      {isCurrent && (
+                        <Feather
+                          name="check"
+                          size={20}
+                          color={colors.primary}
+                        />
+                      )}
+                    </Pressable>
+                    {index < FOLDERS.length - 1 && (
+                      <View style={styles.divider} />
+                    )}
+                  </View>
+                );
+              })}
+            </View>
+            {isMoving && (
+              <ActivityIndicator
+                color={colors.primary}
+                style={{ marginTop: 8 }}
+              />
+            )}
+          </View>
+        </View>
+      </Modal>
+
+      {/* Edit Details Modal */}
+      <Modal
+        visible={editingFile !== null}
+        animationType="slide"
+        presentationStyle="pageSheet"
+        onRequestClose={() => {
+          if (!isSavingEdit) closeEditModal();
+        }}
+      >
+        <KeyboardAvoidingView
+          behavior={Platform.OS === 'ios' ? 'padding' : undefined}
+          style={[
+            styles.modalContainer,
+            { paddingTop: Math.max(insets.top, 20) },
+          ]}
+        >
+          <View style={styles.modalSafeExitRow}>
+            <SafeExitButton onExit={handleSafeExit} />
+          </View>
+          <View style={styles.modalHeader}>
+            <Text style={styles.modalTitle}>Edit document</Text>
+            <Pressable onPress={closeEditModal} disabled={isSavingEdit}>
+              <Text style={styles.cancelText}>Cancel</Text>
+            </Pressable>
+          </View>
+
+          <ScrollView
+            style={styles.modalScroll}
+            keyboardShouldPersistTaps="handled"
+          >
+            <Text style={styles.fieldLabel}>File name</Text>
+            <TextInput
+              value={editName}
+              onChangeText={text => {
+                setEditName(text);
+                if (editError) setEditError(null);
+              }}
+              placeholder="Document name"
+              placeholderTextColor={colors.navInactive}
+              style={styles.textInput}
+              editable={!isSavingEdit}
+              autoCapitalize="none"
+            />
+            <Text style={styles.helperText}>
+              Keep the original file extension (e.g., .pdf, .jpg).
+            </Text>
+
+            <Text style={styles.fieldLabel}>Folder</Text>
+            <FolderPicker
+              selected={editFolder}
+              onSelect={setEditFolder}
+              disabled={isSavingEdit}
+            />
+
+            <Text style={styles.fieldLabel}>Notes (optional)</Text>
+            <TextInput
+              value={editNotes}
+              onChangeText={setEditNotes}
+              placeholder="Add dates, context, or details about this document"
+              placeholderTextColor={colors.navInactive}
+              style={[styles.textInput, styles.notesInput]}
+              multiline
+              maxLength={500}
+              textAlignVertical="top"
+              editable={!isSavingEdit}
+            />
+
+            {!!editError && <Text style={styles.errorText}>{editError}</Text>}
+          </ScrollView>
+
+          <View style={styles.modalFooter}>
+            <Pressable
+              accessibilityRole="button"
+              accessibilityLabel="Save document details"
+              style={[styles.saveButton, isSavingEdit && { opacity: 0.7 }]}
+              onPress={handleSaveDetails}
+              disabled={isSavingEdit || !editName.trim()}
+            >
+              {isSavingEdit ? (
+                <ActivityIndicator color="white" />
+              ) : (
+                <Text style={styles.saveButtonText}>Save changes</Text>
               )}
             </Pressable>
           </View>
@@ -560,7 +1018,6 @@ export default function MyDocumentsScreen() {
         mimeType={currentMimeType}
         fileName={currentFileName}
         isSensitive={currentFile ? isSensitiveDocument(currentFile.name) : true}
-
         onShare={handleShareFile}
         onDelete={currentFile ? () => confirmDelete(currentFile) : undefined}
         onRename={
@@ -580,10 +1037,16 @@ interface FolderRowProps {
   icon: ComponentProps<typeof Feather>['name'];
   name: string;
   details: string;
+  onPress: () => void;
 }
 
-const FolderRow = ({ icon, name, details }: FolderRowProps) => (
-  <Pressable style={styles.fileRow}>
+const FolderRow = ({ icon, name, details, onPress }: FolderRowProps) => (
+  <Pressable
+    accessibilityRole="button"
+    accessibilityLabel={`Open ${name} folder`}
+    style={styles.fileRow}
+    onPress={onPress}
+  >
     <View style={styles.fileIconBox}>
       <Feather name={icon} size={20} color={colors.primary} />
     </View>
@@ -593,6 +1056,44 @@ const FolderRow = ({ icon, name, details }: FolderRowProps) => (
     </View>
     <Feather name="chevron-right" size={20} color={colors.textMuted} />
   </Pressable>
+);
+
+interface FolderPickerProps {
+  selected: DocumentFolder;
+  onSelect: (folder: DocumentFolder) => void;
+  disabled?: boolean;
+}
+
+const FolderPicker = ({ selected, onSelect, disabled }: FolderPickerProps) => (
+  <View style={styles.folderPickerRow}>
+    {FOLDERS.map(folder => {
+      const isSelected = selected === folder.id;
+      return (
+        <Pressable
+          key={folder.id}
+          accessibilityRole="button"
+          accessibilityState={{ selected: isSelected }}
+          disabled={disabled}
+          onPress={() => onSelect(folder.id)}
+          style={[styles.folderChip, isSelected && styles.folderChipSelected]}
+        >
+          <Feather
+            name={folder.icon}
+            size={15}
+            color={isSelected ? colors.white : colors.primary}
+          />
+          <Text
+            style={[
+              styles.folderChipText,
+              isSelected && styles.folderChipTextSelected,
+            ]}
+          >
+            {folder.label}
+          </Text>
+        </Pressable>
+      );
+    })}
+  </View>
 );
 
 const styles = StyleSheet.create({
@@ -677,6 +1178,12 @@ const styles = StyleSheet.create({
     marginTop: 2,
     fontFamily: 'Nunito Sans',
   },
+  fileNotesPreview: {
+    fontSize: 12,
+    color: colors.textMuted,
+    marginTop: 2,
+    fontFamily: 'Nunito Sans',
+  },
   divider: { height: 1, backgroundColor: colors.border, marginVertical: 6 },
   recentHeader: {
     flexDirection: 'row',
@@ -721,7 +1228,6 @@ const styles = StyleSheet.create({
     fontWeight: '600',
     fontFamily: 'Nunito Sans',
   },
-
   modalContainer: { flex: 1, backgroundColor: colors.white },
   modalSafeExitRow: {
     alignItems: 'flex-end',
@@ -738,8 +1244,78 @@ const styles = StyleSheet.create({
     borderBottomColor: colors.border,
   },
   modalTitle: { fontSize: 20, fontWeight: 'bold', color: colors.text },
+  modalSubtitle: {
+    fontSize: 14,
+    color: colors.textMuted,
+    marginBottom: 16,
+    fontFamily: 'Nunito Sans',
+  },
   cancelText: { fontSize: 16, color: colors.primary, fontWeight: '500' },
   modalScroll: { padding: 20 },
+  fieldLabel: {
+    fontSize: 14,
+    fontWeight: '600',
+    color: colors.text,
+    marginBottom: 8,
+    fontFamily: 'Nunito Sans',
+  },
+  folderPickerRow: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    gap: 8,
+    marginBottom: 20,
+  },
+  folderChip: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+    paddingVertical: 10,
+    paddingHorizontal: 14,
+    borderRadius: 12,
+    borderWidth: 1,
+    borderColor: colors.border,
+    backgroundColor: '#F8FAFC',
+  },
+  folderChipSelected: {
+    backgroundColor: colors.primary,
+    borderColor: colors.primary,
+  },
+  folderChipText: {
+    fontSize: 14,
+    fontWeight: '600',
+    color: colors.text,
+    fontFamily: 'Nunito Sans',
+  },
+  folderChipTextSelected: {
+    color: colors.white,
+  },
+  textInput: {
+    backgroundColor: colors.inputBackground,
+    borderRadius: 12,
+    paddingHorizontal: 14,
+    paddingVertical: 12,
+    fontSize: 15,
+    color: colors.text,
+    fontFamily: 'Nunito Sans',
+  },
+  notesInput: {
+    minHeight: 100,
+    marginBottom: 16,
+  },
+  helperText: {
+    fontSize: 12,
+    color: colors.textMuted,
+    marginTop: 6,
+    marginBottom: 20,
+    fontFamily: 'Nunito Sans',
+  },
+  errorText: {
+    fontSize: 13,
+    color: '#DC2626',
+    marginTop: 4,
+    marginBottom: 16,
+    fontFamily: 'Nunito Sans',
+  },
   toggleCard: {
     flexDirection: 'row',
     justifyContent: 'space-between',
