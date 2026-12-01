@@ -1,5 +1,8 @@
 import type { ComponentProps } from 'react';
-import type { DocumentFolder } from '../../../../../../api/supabase/storage/documents';
+import type {
+  DocumentFolder,
+  DocumentShareRecord,
+} from '../../../../../../api/supabase/storage/documents';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   ActivityIndicator,
@@ -21,6 +24,7 @@ import { useRouter } from 'expo-router';
 import { StatusBar } from 'expo-status-bar';
 import { Feather, Ionicons } from '@expo/vector-icons';
 import DocumentNameEditor from '@/components/documents/DocumentNameEditor';
+import DocumentShareModal from '@/components/documents/DocumentShareModal';
 import DocumentViewer from '@/components/documents/DocumentViewer';
 import SafeExitButton from '@/components/SafeExitButton';
 import useIsMountedRef from '@/hooks/useIsMountedRef';
@@ -34,6 +38,7 @@ import {
 import { getDocumentUploadError } from '@/utils/documentUploadErrors';
 import {
   deleteFileFromSupabase,
+  fetchDocumentShares,
   fetchUploadedFiles,
   getSecureFileUrl,
   moveDocumentToFolder,
@@ -99,12 +104,19 @@ export default function MyDocumentsScreen() {
   const deletionInProgress = useRef(false);
   const renameInProgress = useRef(false);
   const currentFullPathRef = useRef<string | null>(null);
+  const shareOpenTimeoutRef = useRef<ReturnType<typeof setTimeout> | null>(
+    null,
+  );
   const isActive = useCallback(
     () => isMounted.current && !exitRequested.current,
     [isMounted],
   );
 
   const [files, setFiles] = useState<UploadedFile[]>([]);
+  const [sharesByPath, setSharesByPath] = useState<
+    Record<string, DocumentShareRecord[]>
+  >({});
+  const [sharingFile, setSharingFile] = useState<UploadedFile | null>(null);
   const [activeFolder, setActiveFolder] = useState<DocumentFolder | null>(null);
   const [searchQuery, setSearchQuery] = useState('');
   const [showAllRecent, setShowAllRecent] = useState(false);
@@ -170,12 +182,21 @@ export default function MyDocumentsScreen() {
     setIsSavingEdit(false);
   }, []);
 
+  const closeShareModal = useCallback(() => {
+    if (shareOpenTimeoutRef.current) {
+      clearTimeout(shareOpenTimeoutRef.current);
+      shareOpenTimeoutRef.current = null;
+    }
+    setSharingFile(null);
+  }, []);
+
   const handleSafeExit = () => {
     // Close native modals before navigation, and ignore pending async results.
     exitRequested.current = true;
     closeUploadModal();
     closeMoveModal();
     closeEditModal();
+    closeShareModal();
     closeViewer();
     setFiles([]);
     setLoading(false);
@@ -183,8 +204,18 @@ export default function MyDocumentsScreen() {
 
   const loadFiles = useCallback(async () => {
     try {
-      const data = await fetchUploadedFiles();
-      if (isActive()) setFiles((data as UploadedFile[]) || []);
+      const [data, outgoingShares] = await Promise.all([
+        fetchUploadedFiles(),
+        fetchDocumentShares().catch(() => [] as DocumentShareRecord[]),
+      ]);
+      if (!isActive()) return;
+      setFiles((data as UploadedFile[]) || []);
+      const grouped: Record<string, DocumentShareRecord[]> = {};
+      for (const share of outgoingShares) {
+        if (!grouped[share.file_path]) grouped[share.file_path] = [];
+        grouped[share.file_path].push(share);
+      }
+      setSharesByPath(grouped);
     } catch (error) {
       if (isActive()) console.error(error);
     }
@@ -193,6 +224,14 @@ export default function MyDocumentsScreen() {
   useEffect(() => {
     void loadFiles();
   }, [loadFiles]);
+
+  useEffect(() => {
+    return () => {
+      if (shareOpenTimeoutRef.current) {
+        clearTimeout(shareOpenTimeoutRef.current);
+      }
+    };
+  }, []);
 
   const folderCounts = useMemo(() => {
     const counts: Record<DocumentFolder, number> = {
@@ -207,6 +246,15 @@ export default function MyDocumentsScreen() {
     }
     return counts;
   }, [files]);
+
+  const sharedByMeFiles = useMemo(
+    () =>
+      files.filter(
+        file =>
+          !file.isShared && (sharesByPath[file.fullPath]?.length ?? 0) > 0,
+      ),
+    [files, sharesByPath],
+  );
 
   const normalizedQuery = searchQuery.trim().toLowerCase();
 
@@ -463,9 +511,39 @@ export default function MyDocumentsScreen() {
     }
   };
 
-  const handleShareFile = () => {
+  const handleOpenShareModal = (file: UploadedFile, fromViewer = false) => {
     if (!isActive()) return;
-    Alert.alert('Feature in progress');
+    if (file.isShared) {
+      Alert.alert(
+        'Cannot share',
+        'Only the owner can share or manage access to this document.',
+      );
+      return;
+    }
+    if (fromViewer) {
+      closeViewer();
+      // Wait for iOS viewer modal dismissal before presenting the share sheet.
+      shareOpenTimeoutRef.current = setTimeout(() => {
+        if (isActive()) setSharingFile(file);
+      }, 350);
+      return;
+    }
+    setSharingFile(file);
+  };
+
+  const handleSharesChange = (
+    fullPath: string,
+    nextShares: DocumentShareRecord[],
+  ) => {
+    setSharesByPath(prev => {
+      const updated = { ...prev };
+      if (nextShares.length === 0) {
+        delete updated[fullPath];
+      } else {
+        updated[fullPath] = nextShares;
+      }
+      return updated;
+    });
   };
 
   const confirmDelete = (file: UploadedFile) => {
@@ -503,7 +581,10 @@ export default function MyDocumentsScreen() {
     Alert.alert('File Options', getDocumentDisplayName(file), [
       { text: 'Edit details', onPress: () => openEditDetails(file) },
       { text: 'Move to folder', onPress: () => setMovingFile(file) },
-      { text: 'Share', onPress: handleShareFile },
+      {
+        text: 'Share & manage access',
+        onPress: () => handleOpenShareModal(file),
+      },
       {
         text: 'Delete',
         style: 'destructive',
@@ -595,6 +676,57 @@ export default function MyDocumentsScreen() {
                 </View>
               ))}
             </View>
+
+            {sharedByMeFiles.length > 0 && (
+              <>
+                <Text style={styles.sectionTitle}>Shared by you</Text>
+                <View style={styles.cardWrapper}>
+                  {sharedByMeFiles.map((file, index) => {
+                    const recipients = sharesByPath[file.fullPath] ?? [];
+                    return (
+                      <View key={`shared-out-${file.fullPath}`}>
+                        <Pressable
+                          style={styles.fileRow}
+                          accessibilityRole="button"
+                          accessibilityLabel={`Manage sharing for ${getDocumentDisplayName(file)}`}
+                          onPress={() => handleOpenShareModal(file)}
+                        >
+                          <View style={styles.fileIconBox}>
+                            <Feather
+                              name="users"
+                              size={18}
+                              color={colors.primary}
+                            />
+                          </View>
+                          <View style={styles.fileRowText}>
+                            <Text numberOfLines={1} style={styles.fileRowTitle}>
+                              {getDocumentDisplayName(file)}
+                            </Text>
+                            <Text
+                              numberOfLines={1}
+                              style={styles.fileRowDetails}
+                            >
+                              Shared with{' '}
+                              {recipients
+                                .map(r => r.shared_with_email)
+                                .join(', ')}
+                            </Text>
+                          </View>
+                          <Feather
+                            name="chevron-right"
+                            size={20}
+                            color={colors.textMuted}
+                          />
+                        </Pressable>
+                        {index < sharedByMeFiles.length - 1 && (
+                          <View style={styles.divider} />
+                        )}
+                      </View>
+                    );
+                  })}
+                </View>
+              </>
+            )}
           </>
         )}
 
@@ -628,76 +760,85 @@ export default function MyDocumentsScreen() {
                   : 'No files uploaded yet.'}
             </Text>
           ) : (
-            visibleFiles.map((file, index) => (
-              <View
-                key={`${file.isShared ? 'shared' : 'own'}-${file.fullPath}`}
-              >
-                <View style={styles.fileRow}>
-                  <Pressable
-                    style={styles.fileOpenButton}
-                    accessibilityRole="button"
-                    accessibilityLabel={`Open document ${getDocumentDisplayName(file)}`}
-                    onPress={() => handleOpenFile(file)}
-                  >
-                    <View
-                      style={[
-                        styles.fileIconBox,
-                        isSensitiveDocument(file.name) &&
-                          styles.sensitiveIconBox,
-                      ]}
+            visibleFiles.map((file, index) => {
+              const shareCount = sharesByPath[file.fullPath]?.length ?? 0;
+              return (
+                <View
+                  key={`${file.isShared ? 'shared' : 'own'}-${file.fullPath}`}
+                >
+                  <View style={styles.fileRow}>
+                    <Pressable
+                      style={styles.fileOpenButton}
+                      accessibilityRole="button"
+                      accessibilityLabel={`Open document ${getDocumentDisplayName(file)}`}
+                      onPress={() => handleOpenFile(file)}
                     >
-                      <Ionicons
-                        name={
-                          isSensitiveDocument(file.name)
-                            ? 'eye-off-outline'
-                            : file.metadata?.mimetype?.startsWith('image/')
-                              ? 'image-outline'
-                              : 'document-text-outline'
-                        }
-                        size={20}
-                        color={
-                          isSensitiveDocument(file.name)
-                            ? 'white'
-                            : colors.primary
-                        }
-                      />
-                    </View>
-                    <View style={styles.fileRowText}>
-                      <Text numberOfLines={1} style={styles.fileRowTitle}>
-                        {getDocumentDisplayName(file)}
-                      </Text>
-                      <Text numberOfLines={1} style={styles.fileRowDetails}>
-                        {file.metadata?.mimetype
-                          ?.split('/')[1]
-                          ?.toUpperCase() ?? 'FILE'}{' '}
-                        • {((file.metadata?.size ?? 0) / 1024).toFixed(0)} KB
-                        {file.isShared
-                          ? ' • Shared with you'
-                          : !activeFolder
-                            ? ` • ${FOLDER_LABELS[file.folder]}`
-                            : ''}
-                      </Text>
-                      {!!file.notes && (
-                        <Text numberOfLines={1} style={styles.fileNotesPreview}>
-                          {file.notes}
+                      <View
+                        style={[
+                          styles.fileIconBox,
+                          isSensitiveDocument(file.name) &&
+                            styles.sensitiveIconBox,
+                        ]}
+                      >
+                        <Ionicons
+                          name={
+                            isSensitiveDocument(file.name)
+                              ? 'eye-off-outline'
+                              : file.metadata?.mimetype?.startsWith('image/')
+                                ? 'image-outline'
+                                : 'document-text-outline'
+                          }
+                          size={20}
+                          color={
+                            isSensitiveDocument(file.name)
+                              ? 'white'
+                              : colors.primary
+                          }
+                        />
+                      </View>
+                      <View style={styles.fileRowText}>
+                        <Text numberOfLines={1} style={styles.fileRowTitle}>
+                          {getDocumentDisplayName(file)}
                         </Text>
-                      )}
-                    </View>
-                  </Pressable>
-                  <Pressable
-                    accessibilityRole="button"
-                    accessibilityLabel={`Options for ${getDocumentDisplayName(file)}`}
-                    onPress={() => openFileOptions(file)}
-                    style={{ padding: 8 }}
-                  >
-                    <Feather name="more-horizontal" size={20} color="#666" />
-                  </Pressable>
+                        <Text numberOfLines={1} style={styles.fileRowDetails}>
+                          {file.metadata?.mimetype
+                            ?.split('/')[1]
+                            ?.toUpperCase() ?? 'FILE'}{' '}
+                          • {((file.metadata?.size ?? 0) / 1024).toFixed(0)} KB
+                          {file.isShared
+                            ? ' • Shared with you'
+                            : !activeFolder
+                              ? ` • ${FOLDER_LABELS[file.folder]}`
+                              : ''}
+                          {!file.isShared && shareCount > 0
+                            ? ` • Shared (${shareCount})`
+                            : ''}
+                        </Text>
+                        {!!file.notes && (
+                          <Text
+                            numberOfLines={1}
+                            style={styles.fileNotesPreview}
+                          >
+                            {file.notes}
+                          </Text>
+                        )}
+                      </View>
+                    </Pressable>
+                    <Pressable
+                      accessibilityRole="button"
+                      accessibilityLabel={`Options for ${getDocumentDisplayName(file)}`}
+                      onPress={() => openFileOptions(file)}
+                      style={{ padding: 8 }}
+                    >
+                      <Feather name="more-horizontal" size={20} color="#666" />
+                    </Pressable>
+                  </View>
+                  {index < visibleFiles.length - 1 && (
+                    <View style={styles.divider} />
+                  )}
                 </View>
-                {index < visibleFiles.length - 1 && (
-                  <View style={styles.divider} />
-                )}
-              </View>
-            ))
+              );
+            })
           )}
         </View>
       </ScrollView>
@@ -713,7 +854,6 @@ export default function MyDocumentsScreen() {
         <Text style={styles.uploadText}>Upload files</Text>
       </Pressable>
 
-      {/* Upload Modal */}
       <Modal
         visible={uploadModalVisible}
         animationType="slide"
@@ -844,7 +984,6 @@ export default function MyDocumentsScreen() {
         </KeyboardAvoidingView>
       </Modal>
 
-      {/* Move to Folder Modal */}
       <Modal
         visible={movingFile !== null}
         animationType="slide"
@@ -923,7 +1062,6 @@ export default function MyDocumentsScreen() {
         </View>
       </Modal>
 
-      {/* Edit Details Modal */}
       <Modal
         visible={editingFile !== null}
         animationType="slide"
@@ -1011,6 +1149,25 @@ export default function MyDocumentsScreen() {
         </KeyboardAvoidingView>
       </Modal>
 
+      <DocumentShareModal
+        visible={sharingFile !== null}
+        file={
+          sharingFile
+            ? {
+                fullPath: sharingFile.fullPath,
+                displayName: getDocumentDisplayName(sharingFile),
+                mimeType: sharingFile.metadata?.mimetype,
+              }
+            : null
+        }
+        initialShares={
+          sharingFile ? (sharesByPath[sharingFile.fullPath] ?? []) : []
+        }
+        onSharesChange={handleSharesChange}
+        onExit={handleSafeExit}
+        onClose={closeShareModal}
+      />
+
       <StatusBar style="dark" />
       <DocumentViewer
         visible={viewerVisible}
@@ -1018,7 +1175,9 @@ export default function MyDocumentsScreen() {
         mimeType={currentMimeType}
         fileName={currentFileName}
         isSensitive={currentFile ? isSensitiveDocument(currentFile.name) : true}
-        onShare={handleShareFile}
+        onShare={() => {
+          if (currentFile) handleOpenShareModal(currentFile, true);
+        }}
         onDelete={currentFile ? () => confirmDelete(currentFile) : undefined}
         onRename={
           currentFile && !currentFile.isShared

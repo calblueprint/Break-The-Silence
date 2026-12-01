@@ -13,6 +13,7 @@ export interface DocumentShareRecord {
   id: string;
   file_path: string;
   shared_with_id: string;
+  shared_with_email: string;
   created_at: string;
 }
 
@@ -404,6 +405,31 @@ export async function shareFileWithUser(
   if (error) throw error;
 }
 
+export async function shareDocumentByEmail(
+  fullPath: string,
+  recipientEmail: string,
+): Promise<DocumentShareRecord> {
+  const email = recipientEmail.trim();
+  if (!email) {
+    throw new Error('Enter an email address to share this document.');
+  }
+
+  const { data, error } = await supabase.rpc('share_document_by_email', {
+    p_file_path: fullPath,
+    p_recipient_email: email,
+  });
+
+  if (error) {
+    throw new Error(error.message || 'Could not share this document.');
+  }
+
+  const record = Array.isArray(data) ? data[0] : data;
+  if (!record) {
+    throw new Error('Could not confirm document share.');
+  }
+  return record as DocumentShareRecord;
+}
+
 export async function fetchDocumentShares(
   fullPath?: string,
 ): Promise<DocumentShareRecord[]> {
@@ -412,17 +438,10 @@ export async function fetchDocumentShares(
   } = await supabase.auth.getUser();
   if (!user) return [];
 
-  let query = supabase
-    .from('document_shares')
-    .select('id, file_path, shared_with_id, created_at')
-    .eq('owner_id', user.id)
-    .order('created_at', { ascending: false });
+  const { data, error } = await supabase.rpc('get_my_document_shares', {
+    p_file_path: fullPath ?? null,
+  });
 
-  if (fullPath) {
-    query = query.eq('file_path', fullPath);
-  }
-
-  const { data, error } = await query;
   if (error) throw error;
   return (data ?? []) as DocumentShareRecord[];
 }
