@@ -1,10 +1,8 @@
 import type { JournalEntry } from '@/types/journal';
 import { Pressable, Text, View } from 'react-native';
 import { Feather } from '@expo/vector-icons';
-import { getMockPhotoCount } from '@/data/mockJournalPhotos';
 import colors from '@/styles/colors';
 import { formatShortDate } from '@/utils/journalDates';
-import CameraIcon from '~/assets/Glyph.svg';
 import { entryCardStyles as styles } from './styles';
 
 interface EntryCardProps {
@@ -27,7 +25,6 @@ export default function EntryCard({
   selected = false,
   onPress,
 }: EntryCardProps) {
-  const photoCount = getMockPhotoCount(entry.id);
   return (
     <Pressable
       onPress={onPress}
@@ -53,15 +50,6 @@ export default function EntryCard({
             <Text style={styles.titleText} numberOfLines={1}>
               {entry.title || 'Untitled'}
             </Text>
-            {photoCount > 0 ? (
-              <View
-                style={styles.photoCountContainer}
-                accessibilityLabel={`${photoCount} photo${photoCount === 1 ? '' : 's'}`}
-              >
-                <CameraIcon width={16} height={16} />
-                <Text style={styles.photoCountText}>{photoCount}</Text>
-              </View>
-            ) : null}
           </View>
           <View style={styles.detailsRowContainer}>
             <Text style={styles.dateText}>

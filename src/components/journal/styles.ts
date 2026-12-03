@@ -373,10 +373,7 @@ export const entryFormStyles = StyleSheet.create({
     color: colors.black,
     padding: 0,
     textAlignVertical: 'top',
-  },
-  // Gives a new entry a bigger area to tap into; with photos, they sit
-  // right under the text instead
-  contentInputTall: {
+    // Gives a new entry a bigger area to tap into
     minHeight: 160,
   },
   // Placeholder only; typed text stays upright
@@ -528,16 +525,6 @@ export const entryCardStyles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     columnGap: 8,
-  },
-  photoCountContainer: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    columnGap: 4,
-  },
-  photoCountText: {
-    ...typography.p3,
-    lineHeight: 16,
-    color: colors.actionPrimary,
   },
   divider: dividerBase,
   titleText: {

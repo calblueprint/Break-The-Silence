@@ -15,7 +15,6 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 import { Feather } from '@expo/vector-icons';
 import CalendarSheet from '@/components/journal/CalendarSheet';
 import ConfirmModal from '@/components/journal/ConfirmModal';
-import PhotoGrid from '@/components/journal/PhotoGrid';
 import { entryFormStyles as styles } from '@/components/journal/styles';
 import useConfirmBeforeBack from '@/hooks/useConfirmBeforeBack';
 import useIsMountedRef from '@/hooks/useIsMountedRef';
@@ -40,8 +39,6 @@ interface EntryFormProps {
   date: Date;
   // Prefilled values when editing; blank when creating
   initialValues?: NewJournalEntry;
-  // Fake photo count for previewing the layout until entries store photos
-  initialPhotoCount?: number;
   saveConfirm: ConfirmCopy;
   discardConfirm: ConfirmCopy;
   // Should throw if saving fails so the form can show an error
@@ -59,7 +56,6 @@ interface EntryFormProps {
 export default function EntryForm({
   date,
   initialValues = { title: '', content: '' },
-  initialPhotoCount = 0,
   saveConfirm,
   discardConfirm,
   onSave,
@@ -76,8 +72,6 @@ export default function EntryForm({
   // shows the on-screen one
   const [inputFocused, setInputFocused] = useState(!initialValues.content);
   const typing = keyboardVisible || inputFocused;
-  // Removing a fake photo only hides it here; nothing is saved
-  const [photoCount, setPhotoCount] = useState(initialPhotoCount);
   const [saving, setSaving] = useState(false);
   // State updates wait for a render, so a fast double tap needs a ref to stop it
   const saveInProgress = useRef(false);
@@ -247,7 +241,6 @@ export default function EntryForm({
             onBlur={() => setInputFocused(false)}
             style={[
               styles.contentInput,
-              photoCount === 0 && styles.contentInputTall,
               content.length === 0 && styles.contentPlaceholderText,
             ]}
             value={content}
@@ -260,12 +253,6 @@ export default function EntryForm({
             // the whole entry
             autoFocus={!initialValues.content}
           />
-          {photoCount > 0 && !typing ? (
-            <PhotoGrid
-              count={photoCount}
-              onRemove={() => setPhotoCount(count => count - 1)}
-            />
-          ) : null}
         </ScrollView>
 
         <View style={styles.toolbarContainer}>
