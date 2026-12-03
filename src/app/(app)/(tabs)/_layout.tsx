@@ -125,12 +125,18 @@ export default function TabsLayout() {
   const isGuideCompletion =
     segments.includes('guides') &&
     segments[segments.length - 1] === 'completed';
+  // The quiz and resource details have their own buttons at the bottom.
+  const isResourceFocus =
+    segments.includes('resources') &&
+    ['quiz', '[id]'].includes(segments[segments.length - 1]);
 
   return (
     <View style={styles.container}>
       <Tabs
         tabBar={props =>
-          isGuideCompletion ? null : <FloatingTabBar {...props} />
+          isGuideCompletion || isResourceFocus ? null : (
+            <FloatingTabBar {...props} />
+          )
         }
         screenOptions={{ tabBarShowLabel: false, headerShown: false }}
       >

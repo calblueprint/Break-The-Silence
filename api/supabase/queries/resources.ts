@@ -13,6 +13,10 @@ export interface Resource {
   state: string | null;
   zip_code: string | null;
   street_address: string | null;
+  is_national: boolean;
+  address_confidential: boolean;
+  latitude: number | null;
+  longitude: number | null;
 }
 
 export interface ResourceContact {
@@ -36,6 +40,13 @@ export interface ResourceServiceArea {
   city: string | null;
   state: string | null;
   zip_code: string | null;
+  county: string | null;
+}
+
+export interface ResourceTag {
+  id: string;
+  resource_id: string;
+  tag: string;
 }
 
 /** A Resource with its contacts, categories and service areas attached. */
@@ -43,15 +54,20 @@ export interface ResourceWithDetails extends Resource {
   resource_contact: ResourceContact[];
   resource_category_map: ResourceCategoryMap[];
   resource_service_area: ResourceServiceArea[];
+  resource_tag: ResourceTag[];
 }
 
 /** Fields to provide when creating a Resource (id and timestamps are set by the DB/queries). */
+type MatchingFields =
+  'is_national' | 'address_confidential' | 'latitude' | 'longitude';
+
 export type NewResource = Omit<
   Resource,
-  'id' | 'updated_at' | 'verified_at'
-> & {
-  verified_at?: string | null;
-};
+  'id' | 'updated_at' | 'verified_at' | MatchingFields
+> &
+  Partial<Pick<Resource, MatchingFields>> & {
+    verified_at?: string | null;
+  };
 
 export interface ResourceFilters {
   /** Case-insensitive match on the Resource name. */
@@ -65,7 +81,7 @@ export interface ResourceFilters {
 }
 
 const RESOURCE_WITH_DETAILS =
-  '*, resource_contact(*), resource_category_map(*), resource_service_area(*)';
+  '*, resource_contact(*), resource_category_map(*), resource_service_area(*), resource_tag(*)';
 
 // ---- Reads --------------------------------------------------------------------
 
@@ -173,7 +189,12 @@ export async function createResource(
   children: {
     contacts?: Omit<ResourceContact, 'id' | 'resource_id'>[];
     categories?: string[];
-    serviceAreas?: Omit<ResourceServiceArea, 'id' | 'resource_id'>[];
+    serviceAreas?: (Omit<
+      ResourceServiceArea,
+      'id' | 'resource_id' | 'county'
+    > & {
+      county?: string | null;
+    })[];
   } = {},
 ): Promise<ResourceWithDetails> {
   const { data: created, error } = await supabase

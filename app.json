@@ -40,7 +40,13 @@
         }
       ],
       "expo-status-bar",
-      "expo-font"
+      "expo-font",
+      [
+        "expo-location",
+        {
+          "locationWhenInUsePermission": "Your location is used once to fill in your ZIP code. It isn’t saved."
+        }
+      ]
     ]
   }
 }
