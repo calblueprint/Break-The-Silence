@@ -9,6 +9,7 @@ export default function JournalLayout() {
         <Stack.Screen name="new_entry" />
         <Stack.Screen name="edit/[id]" />
         <Stack.Screen name="[id]" />
+        <Stack.Screen name="recently_deleted" />
       </Stack>
     </JournalProvider>
   );

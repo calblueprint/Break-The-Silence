@@ -6,6 +6,8 @@ export interface JournalEntry {
   // ISO 8601 string from the Diary table's entry_date (timestamptz): the date
   // the user picked, not when the record was created
   entryDate: string;
+  // When the entry was moved to Recently Deleted; null for entries in the Diary
+  deletedAt: string | null;
 }
 
 export type NewJournalEntry = Pick<JournalEntry, 'title' | 'content'> & {

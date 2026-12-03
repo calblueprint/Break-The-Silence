@@ -337,6 +337,58 @@ export const journalListStyles = StyleSheet.create({
   },
 });
 
+// Recently Deleted screen
+export const recentlyDeletedStyles = StyleSheet.create({
+  container: journalListStyles.container,
+  backButtonContainer: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    alignSelf: 'flex-start',
+    columnGap: 16,
+    // Tall enough to fit the Safe Exit button
+    minHeight: 56,
+  },
+  backText: {
+    ...headerTextBase,
+    color: colors.black,
+  },
+  headerContainer: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    columnGap: 12,
+    paddingBottom: 16,
+  },
+  headerTextContainer: {
+    flex: 1,
+  },
+  titleText: journalListStyles.titleText,
+  subtitleText: journalListStyles.subtitleText,
+  selectButtonContainer: journalListStyles.selectButtonContainer,
+  selectButtonText: journalListStyles.selectButtonText,
+  listContentContainer: journalListStyles.listContentContainer,
+  sectionHeaderText: journalListStyles.sectionHeaderText,
+  emptyText: journalListStyles.noResultsText,
+  // Replaces the tab dock while selecting entries
+  bottomBarContainer: {
+    ...journalListStyles.deleteBarContainer,
+    flexDirection: 'row',
+    columnGap: 12,
+  },
+  restoreButtonContainer: {
+    ...journalListStyles.deleteButtonContainer,
+    flex: 1,
+    backgroundColor: colors.actionPrimary,
+  },
+  eraseButtonContainer: {
+    ...journalListStyles.deleteButtonContainer,
+    flex: 1,
+  },
+  buttonDisabledContainer: journalListStyles.deleteButtonDisabledContainer,
+  buttonPressedContainer: journalListStyles.newEntryButtonPressedContainer,
+  buttonText: journalListStyles.deleteButtonText,
+  buttonDisabledText: journalListStyles.deleteButtonDisabledText,
+});
+
 // Entry form (New Entry and Edit Entry screens)
 export const entryFormStyles = StyleSheet.create({
   container: screenContainerBase,
@@ -547,6 +599,48 @@ export const entryCardStyles = StyleSheet.create({
   previewText: {
     ...typography.p3,
     flex: 1,
+    lineHeight: 16,
+    color: colors.textMuted,
+  },
+});
+
+// Link to Recently Deleted on the empty Diary
+export const recentlyDeletedRowStyles = StyleSheet.create({
+  rowContainer: {
+    alignSelf: 'stretch',
+    flexDirection: 'row',
+    alignItems: 'center',
+    columnGap: 12,
+    marginTop: 32,
+    padding: 16,
+    borderRadius: 16,
+    borderWidth: 1,
+    borderColor: colors.border,
+    backgroundColor: colors.white,
+  },
+  rowPressedContainer: {
+    backgroundColor: colors.slate100,
+  },
+  iconCircle: {
+    width: 40,
+    height: 40,
+    borderRadius: 20,
+    alignItems: 'center',
+    justifyContent: 'center',
+    backgroundColor: colors.primaryLight,
+  },
+  textContainer: {
+    flex: 1,
+    rowGap: 2,
+  },
+  titleText: {
+    fontFamily: fontFamilies.montserratSemiBold,
+    fontSize: 14,
+    lineHeight: 20,
+    color: colors.black,
+  },
+  detailsText: {
+    ...typography.p3,
     lineHeight: 16,
     color: colors.textMuted,
   },
@@ -888,5 +982,46 @@ export const confirmModalStyles = StyleSheet.create({
   destructiveButtonText: {
     fontFamily: fontFamilies.montserratSemiBold,
     color: colors.white,
+  },
+});
+
+// Restore / Delete permanently sheet in Recently Deleted
+export const deletedEntrySheetStyles = StyleSheet.create({
+  sheetContainer: {
+    width: '100%',
+    rowGap: 12,
+    paddingTop: 24,
+    paddingHorizontal: 20,
+    paddingBottom: 48,
+    borderTopLeftRadius: 24,
+    borderTopRightRadius: 24,
+    backgroundColor: colors.white,
+  },
+  titleText: {
+    ...typography.h4,
+    fontFamily: fontFamilies.montserratSemiBold,
+    color: colors.black,
+  },
+  detailsText: {
+    ...typography.p2,
+    color: colors.textMuted,
+    marginBottom: 8,
+  },
+  buttonContainer: confirmModalStyles.buttonContainer,
+  button: confirmModalStyles.button,
+  buttonText: {
+    ...confirmModalStyles.buttonText,
+    color: colors.black,
+  },
+  primaryButton: {
+    backgroundColor: colors.actionPrimary,
+  },
+  primaryButtonText: {
+    fontFamily: fontFamilies.montserratSemiBold,
+    color: colors.white,
+  },
+  secondaryButton: confirmModalStyles.secondaryButton,
+  deleteButtonText: {
+    color: colors.actionDanger,
   },
 });

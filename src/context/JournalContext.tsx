@@ -6,21 +6,21 @@ import {
   useContext,
   useEffect,
   useMemo,
-  useRef,
   useState,
 } from 'react';
-import { Alert } from 'react-native';
+import { usePathname, useRouter } from 'expo-router';
 import Toast from '@/components/journal/Toast';
+import { daysUntilErased } from '@/utils/journalDates';
 import {
   createDiaryEntry,
-  deleteDiaryEntry,
+  deleteDiaryEntries,
   fetchDiaryEntries,
+  setDiaryEntriesDeletedAt,
   updateDiaryEntry,
 } from '~/api/supabase/queries/diary';
 
 const TOAST_DURATION_MS = 3000;
-// Longer when there's a button like Undo, so there's time to tap it. Deleted
-// entries are only removed from Supabase once this runs out.
+// Longer when there's a button like Undo, so there's time to tap it
 const TOAST_WITH_ACTION_DURATION_MS = 8000;
 
 export interface ToastOptions {
@@ -35,8 +35,10 @@ interface ToastState extends ToastOptions {
 }
 
 interface JournalContextValue {
-  // Sorted newest first
+  // Entries in the Diary, sorted newest first
   entries: JournalEntry[];
+  // Entries in Recently Deleted, also sorted newest first
+  deletedEntries: JournalEntry[];
   loading: boolean;
   // Set when loading entries fails; cleared by a successful refresh
   error: string | null;
@@ -47,10 +49,12 @@ interface JournalContextValue {
     id: string,
     updates: Partial<NewJournalEntry>,
   ) => Promise<JournalEntry>;
-  deleteEntry: (id: string) => Promise<void>;
-  // Hides the entries and shows an Undo toast; they're only deleted in
-  // Supabase when the toast runs out, so Undo never has to re-create them.
-  deleteEntries: (ids: string[]) => void;
+  // Moves the entries to Recently Deleted
+  deleteEntries: (ids: string[]) => Promise<void>;
+  // Moves the entries from Recently Deleted back to the Diary
+  restoreEntries: (ids: string[]) => Promise<void>;
+  // Erases the entries for good
+  eraseEntries: (ids: string[]) => Promise<void>;
   getEntry: (id: string) => JournalEntry | undefined;
   // Shows a short message that stays visible across journal screens
   showToast: (message: string, options?: ToastOptions) => void;
@@ -65,17 +69,12 @@ const JournalContext = createContext<JournalContextValue | null>(null);
 // Loads the signed-in user's Diary entries from Supabase and keeps them in
 // state so screens can read them synchronously after the first load.
 export function JournalProvider({ children }: JournalProviderProps) {
+  const router = useRouter();
+  const pathname = usePathname();
   const [entries, setEntries] = useState<JournalEntry[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [toast, setToast] = useState<ToastState | null>(null);
-  // Entries waiting to be deleted, hidden from screens
-  const [hiddenIds, setHiddenIds] = useState<Set<string>>(new Set());
-  // The batch that can still be undone
-  const pendingDelete = useRef<{
-    ids: string[];
-    timer: ReturnType<typeof setTimeout>;
-  } | null>(null);
 
   useEffect(() => {
     if (!toast) return;
@@ -130,58 +129,80 @@ export function JournalProvider({ children }: JournalProviderProps) {
     [],
   );
 
-  const deleteEntry = useCallback(async (id: string) => {
-    await deleteDiaryEntry(id);
-    setEntries(prev => prev.filter(entry => entry.id !== id));
-  }, []);
-
-  // If the app closes before this runs, the entries are simply never deleted
-  const commitDelete = useCallback(async (ids: string[]) => {
-    const results = await Promise.allSettled(ids.map(deleteDiaryEntry));
-    const deleted = ids.filter((_, i) => results[i].status === 'fulfilled');
-    setEntries(prev => prev.filter(entry => !deleted.includes(entry.id)));
-    // Ones that failed show up again
-    setHiddenIds(prev => without(prev, ids));
-    if (deleted.length < ids.length) {
-      Alert.alert(
-        'Could not delete some entries',
-        'Please check your connection and try again.',
+  const setDeletedAt = useCallback(
+    async (ids: string[], deletedAt: string | null) => {
+      await setDiaryEntriesDeletedAt(ids, deletedAt);
+      setEntries(prev =>
+        prev.map(entry =>
+          ids.includes(entry.id) ? { ...entry, deletedAt } : entry,
+        ),
       );
-    }
-  }, []);
+    },
+    [],
+  );
+
+  const restoreEntries = useCallback(
+    async (ids: string[]) => {
+      await setDeletedAt(ids, null);
+      showToast(
+        ids.length === 1
+          ? 'Entry restored to your diary'
+          : `${ids.length} entries restored to your diary`,
+        {
+          actionText: 'View',
+          onAction: () =>
+            ids.length === 1
+              ? router.push({
+                  pathname: '/journal/[id]',
+                  params: { id: ids[0] },
+                })
+              : router.dismissTo('/journal'),
+        },
+      );
+    },
+    [setDeletedAt, showToast, router],
+  );
 
   const deleteEntries = useCallback(
-    (ids: string[]) => {
-      // Only one batch can be undone at a time, so the previous one goes now
-      if (pendingDelete.current) {
-        clearTimeout(pendingDelete.current.timer);
-        commitDelete(pendingDelete.current.ids);
-      }
-      const timer = setTimeout(() => {
-        pendingDelete.current = null;
-        commitDelete(ids);
-      }, TOAST_WITH_ACTION_DURATION_MS);
-      pendingDelete.current = { ids, timer };
-      setHiddenIds(prev => new Set([...prev, ...ids]));
+    async (ids: string[]) => {
+      await setDeletedAt(ids, new Date().toISOString());
       showToast(
         ids.length === 1 ? 'Entry deleted' : `${ids.length} entries deleted`,
         {
           icon: 'trash',
-          actionText: 'Undo',
-          onAction: () => {
-            clearTimeout(timer);
-            pendingDelete.current = null;
-            setHiddenIds(prev => without(prev, ids));
-          },
+          actionText: 'View',
+          onAction: () => router.push('/journal/recently_deleted'),
         },
       );
     },
-    [commitDelete, showToast],
+    [setDeletedAt, showToast, router],
+  );
+
+  const eraseEntries = useCallback(
+    async (ids: string[]) => {
+      await deleteDiaryEntries(ids);
+      setEntries(prev => prev.filter(entry => !ids.includes(entry.id)));
+      showToast(
+        ids.length === 1
+          ? 'Entry permanently deleted'
+          : `${ids.length} entries permanently deleted`,
+      );
+    },
+    [showToast],
   );
 
   const visibleEntries = useMemo(
-    () => entries.filter(entry => !hiddenIds.has(entry.id)),
-    [entries, hiddenIds],
+    () => entries.filter(entry => !entry.deletedAt),
+    [entries],
+  );
+
+  // Leaves out expired entries the daily erase job hasn't reached yet
+  const deletedEntries = useMemo(
+    () =>
+      entries.filter(
+        entry => entry.deletedAt && daysUntilErased(entry.deletedAt) > 0,
+      ),
+    [entries],
   );
 
   const getEntry = useCallback(
@@ -192,25 +213,29 @@ export function JournalProvider({ children }: JournalProviderProps) {
   const value = useMemo(
     () => ({
       entries: visibleEntries,
+      deletedEntries,
       loading,
       error,
       refresh,
       addEntry,
       updateEntry,
-      deleteEntry,
       deleteEntries,
+      restoreEntries,
+      eraseEntries,
       getEntry,
       showToast,
     }),
     [
       visibleEntries,
+      deletedEntries,
       loading,
       error,
       refresh,
       addEntry,
       updateEntry,
-      deleteEntry,
       deleteEntries,
+      restoreEntries,
+      eraseEntries,
       getEntry,
       showToast,
     ],
@@ -222,8 +247,12 @@ export function JournalProvider({ children }: JournalProviderProps) {
       {toast ? (
         <Toast
           {...toast}
-          // With no entries left there's no floating button to sit above
-          raised={visibleEntries.length > 0}
+          // With no entries left there's no floating button to sit above,
+          // and Recently Deleted has none
+          raised={
+            visibleEntries.length > 0 &&
+            pathname !== '/journal/recently_deleted'
+          }
           onAction={
             toast.onAction
               ? () => {
@@ -250,10 +279,4 @@ function sortNewestFirst(entries: JournalEntry[]) {
   return [...entries].sort(
     (a, b) => new Date(b.entryDate).getTime() - new Date(a.entryDate).getTime(),
   );
-}
-
-function without(ids: Set<string>, toRemove: string[]) {
-  const next = new Set(ids);
-  toRemove.forEach(id => next.delete(id));
-  return next;
 }

@@ -1,7 +1,7 @@
-import type { JournalEntry } from '@/types/journal';
 import { useEffect, useMemo, useState } from 'react';
 import {
   ActivityIndicator,
+  Alert,
   Image,
   Pressable,
   SectionList,
@@ -19,41 +19,24 @@ import Button from '@/components/Button/Button';
 import CalendarSheet from '@/components/journal/CalendarSheet';
 import ConfirmModal from '@/components/journal/ConfirmModal';
 import EntryCard from '@/components/journal/EntryCard';
+import RecentlyDeletedRow from '@/components/journal/RecentlyDeletedRow';
 import { journalListStyles as styles } from '@/components/journal/styles';
 import { useJournal } from '@/context/JournalContext';
 import colors from '@/styles/colors';
 import {
   formatMediumDate,
-  formatMonthYear,
+  groupByMonth,
   isSameDay,
+  RECENTLY_DELETED_DAYS,
 } from '@/utils/journalDates';
 import CalendarIcon from '~/assets/calendar.svg';
 import FilterIcon from '~/assets/filter.png';
 import SearchIcon from '~/assets/SearchIcon.png';
 
-interface MonthSection {
-  title: string;
-  data: JournalEntry[];
-}
-
-// Entries are always sorted by date, so consecutive entries share a month
-function groupByMonth(entries: JournalEntry[]): MonthSection[] {
-  const sections: MonthSection[] = [];
-  for (const entry of entries) {
-    const title = formatMonthYear(new Date(entry.entryDate));
-    const last = sections[sections.length - 1];
-    if (last && last.title === title) {
-      last.data.push(entry);
-    } else {
-      sections.push({ title, data: [entry] });
-    }
-  }
-  return sections;
-}
-
 export default function Journal() {
   const router = useRouter();
-  const { entries, loading, error, refresh, deleteEntries } = useJournal();
+  const { entries, deletedEntries, loading, error, refresh, deleteEntries } =
+    useJournal();
   const [search, setSearch] = useState('');
   // Shows only entries from this day; null shows all entries
   const [filterDate, setFilterDate] = useState<Date | null>(null);
@@ -92,11 +75,18 @@ export default function Journal() {
       return next;
     });
 
-  const handleConfirmDelete = () => {
-    deleteEntries([...selectedIds]);
+  const handleConfirmDelete = async () => {
     setConfirmDeleteVisible(false);
-    setSelecting(false);
-    setSelectedIds(new Set());
+    try {
+      await deleteEntries([...selectedIds]);
+      setSelecting(false);
+      setSelectedIds(new Set());
+    } catch {
+      Alert.alert(
+        'Could not delete entries',
+        'Please check your connection and try again.',
+      );
+    }
   };
 
   // Unchecks everything when the filters change, so hidden entries can't be
@@ -170,6 +160,9 @@ export default function Journal() {
           <Text style={styles.welcomePromptText}>
             What&apos;s on your mind today?
           </Text>
+          {deletedEntries.length > 0 ? (
+            <RecentlyDeletedRow count={deletedEntries.length} />
+          ) : null}
         </View>
       ) : (
         <>
@@ -200,6 +193,15 @@ export default function Journal() {
               }
             >
               <Image source={FilterIcon} style={styles.filterIcon} />
+            </Pressable>
+            <Pressable
+              onPress={() => router.push('/journal/recently_deleted')}
+              hitSlop={8}
+              style={styles.filterButtonContainer}
+              accessibilityRole="button"
+              accessibilityLabel="Recently deleted"
+            >
+              <Feather name="trash-2" size={20} color={colors.actionPrimary} />
             </Pressable>
             <Pressable
               onPress={toggleSelecting}
@@ -353,11 +355,9 @@ export default function Journal() {
                 ? 'Delete this entry?'
                 : `Delete ${selectedCount} entries?`
             }
-            message={
-              selectedCount === 1
-                ? "This entry and its photos will be deleted for good. You can't get it back."
-                : "These entries and their photos will be deleted for good. You can't get them back."
-            }
+            message={`${
+              selectedCount === 1 ? 'It' : 'They'
+            } will move to Recently Deleted for ${RECENTLY_DELETED_DAYS} days.`}
             confirmText={selectedCount === 1 ? 'Delete entry' : deleteLabel}
             destructive
             onConfirm={handleConfirmDelete}

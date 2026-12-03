@@ -25,6 +25,7 @@ import {
   formatShortDate,
   formatTime,
   isSameDay,
+  RECENTLY_DELETED_DAYS,
 } from '@/utils/journalDates';
 import CalendarIcon from '~/assets/calendar.svg';
 import DropdownIcon from '~/assets/dropdown.svg';
@@ -316,7 +317,7 @@ export default function EntryForm({
       <ConfirmModal
         visible={modal === 'delete'}
         title="Delete this entry?"
-        message="This entry will be permanently deleted."
+        message={`It will move to Recently Deleted for ${RECENTLY_DELETED_DAYS} days.`}
         confirmText={deleting ? 'Deleting...' : 'Delete'}
         busy={deleting}
         onConfirm={handleConfirmDelete}

@@ -13,6 +13,8 @@ interface EntryCardProps {
   // Shows a checkbox while the list is in Select mode
   selecting?: boolean;
   selected?: boolean;
+  // Recently Deleted shows "Deletes in 30 days" instead of the preview
+  daysLeft?: string;
   onPress: () => void;
 }
 
@@ -23,6 +25,7 @@ export default function EntryCard({
   isLast,
   selecting = false,
   selected = false,
+  daysLeft,
   onPress,
 }: EntryCardProps) {
   return (
@@ -56,7 +59,7 @@ export default function EntryCard({
               {formatShortDate(new Date(entry.entryDate))}
             </Text>
             <Text style={styles.previewText} numberOfLines={1}>
-              {entry.content}
+              {daysLeft ? `Deletes in ${daysLeft}` : entry.content}
             </Text>
           </View>
         </View>

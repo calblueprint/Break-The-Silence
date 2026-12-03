@@ -16,9 +16,10 @@ interface ConfirmModalProps {
   onCancel: () => void;
 }
 
-// Save this entry? / Discard / Delete style dialog
-export default function ConfirmModal({
-  visible,
+type ConfirmDialogProps = Omit<ConfirmModalProps, 'visible'>;
+
+// The dialog box on its own, for swapping in where another popup was
+export function ConfirmDialog({
   title,
   message,
   confirmText,
@@ -26,37 +27,44 @@ export default function ConfirmModal({
   destructive = false,
   onConfirm,
   onCancel,
-}: ConfirmModalProps) {
+}: ConfirmDialogProps) {
+  return (
+    <View style={styles.dialogContainer}>
+      <Text style={styles.titleText}>{title}</Text>
+      <Text style={styles.messageText}>{message}</Text>
+      <Button
+        disabled={busy}
+        text={confirmText}
+        onPress={onConfirm}
+        containerStyle={styles.buttonContainer}
+        buttonStyle={[styles.button, destructive && styles.destructiveButton]}
+        titleStyle={[
+          styles.buttonText,
+          destructive && styles.destructiveButtonText,
+        ]}
+      />
+      <Button
+        disabled={busy}
+        text="Go Back"
+        onPress={onCancel}
+        containerStyle={styles.buttonContainer}
+        buttonStyle={[styles.button, styles.secondaryButton]}
+        titleStyle={[styles.buttonText, styles.secondaryButtonText]}
+      />
+    </View>
+  );
+}
+
+// Save this entry? / Discard / Delete style dialog
+export default function ConfirmModal({ visible, ...props }: ConfirmModalProps) {
   return (
     <PopupModal
       visible={visible}
       onRequestClose={() => {
-        if (!busy) onCancel();
+        if (!props.busy) props.onCancel();
       }}
     >
-      <View style={styles.dialogContainer}>
-        <Text style={styles.titleText}>{title}</Text>
-        <Text style={styles.messageText}>{message}</Text>
-        <Button
-          disabled={busy}
-          text={confirmText}
-          onPress={onConfirm}
-          containerStyle={styles.buttonContainer}
-          buttonStyle={[styles.button, destructive && styles.destructiveButton]}
-          titleStyle={[
-            styles.buttonText,
-            destructive && styles.destructiveButtonText,
-          ]}
-        />
-        <Button
-          disabled={busy}
-          text="Go Back"
-          onPress={onCancel}
-          containerStyle={styles.buttonContainer}
-          buttonStyle={[styles.button, styles.secondaryButton]}
-          titleStyle={[styles.buttonText, styles.secondaryButtonText]}
-        />
-      </View>
+      <ConfirmDialog {...props} />
     </PopupModal>
   );
 }

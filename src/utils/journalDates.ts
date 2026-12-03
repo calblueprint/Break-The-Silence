@@ -1,3 +1,10 @@
+import type { JournalEntry } from '@/types/journal';
+
+// How long deleted entries stay in Recently Deleted. Keep in sync with the
+// erase job in supabase/migrations/20261203000000_diary_recently_deleted.sql.
+export const RECENTLY_DELETED_DAYS = 30;
+const DAY_MS = 24 * 60 * 60 * 1000;
+
 const WEEKDAYS = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
 const FULL_WEEKDAYS = [
   'Sunday',
@@ -65,6 +72,11 @@ export function formatMonthYear(date: Date) {
   return `${FULL_MONTHS[date.getMonth()]} ${date.getFullYear()}`;
 }
 
+// "Nov 5"
+export function formatMonthDay(date: Date) {
+  return `${MONTHS[date.getMonth()]} ${date.getDate()}`;
+}
+
 // "Nov 5, 2026"
 export function formatMediumDate(date: Date) {
   return `${MONTHS[date.getMonth()]} ${date.getDate()}, ${date.getFullYear()}`;
@@ -83,4 +95,37 @@ export function toDayKey(date: Date) {
   const month = String(date.getMonth() + 1).padStart(2, '0');
   const day = String(date.getDate()).padStart(2, '0');
   return `${date.getFullYear()}-${month}-${day}`;
+}
+
+// Days left before a deleted entry is erased for good; 0 once it has expired
+export function daysUntilErased(deletedAt: string) {
+  const erasedAt =
+    new Date(deletedAt).getTime() + RECENTLY_DELETED_DAYS * DAY_MS;
+  return Math.max(0, Math.ceil((erasedAt - Date.now()) / DAY_MS));
+}
+
+// "30 days" / "1 day"
+export function formatDaysLeft(deletedAt: string) {
+  const days = daysUntilErased(deletedAt);
+  return days === 1 ? '1 day' : `${days} days`;
+}
+
+export interface MonthSection {
+  title: string;
+  data: JournalEntry[];
+}
+
+// Entries are always sorted by date, so consecutive entries share a month
+export function groupByMonth(entries: JournalEntry[]): MonthSection[] {
+  const sections: MonthSection[] = [];
+  for (const entry of entries) {
+    const title = formatMonthYear(new Date(entry.entryDate));
+    const last = sections[sections.length - 1];
+    if (last && last.title === title) {
+      last.data.push(entry);
+    } else {
+      sections.push({ title, data: [entry] });
+    }
+  }
+  return sections;
 }
