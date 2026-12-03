@@ -48,10 +48,10 @@ export default function JournalEntryDetail() {
         <ScrollView contentContainerStyle={styles.scrollContentContainer}>
           <View style={styles.dateRowContainer}>
             <Text style={styles.dateText}>
-              {formatFullDate(new Date(entry.createdAt))}
+              {formatFullDate(new Date(entry.entryDate))}
             </Text>
             <Text style={styles.dateText}>
-              {formatTime(new Date(entry.createdAt))}
+              {formatTime(new Date(entry.entryDate))}
             </Text>
           </View>
           <Text style={styles.titleText}>{entry.title || 'Untitled'}</Text>

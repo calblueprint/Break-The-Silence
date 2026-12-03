@@ -248,7 +248,7 @@ export function useJournal() {
 
 function sortNewestFirst(entries: JournalEntry[]) {
   return [...entries].sort(
-    (a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime(),
+    (a, b) => new Date(b.entryDate).getTime() - new Date(a.entryDate).getTime(),
   );
 }
 

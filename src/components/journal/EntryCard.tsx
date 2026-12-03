@@ -65,7 +65,7 @@ export default function EntryCard({
           </View>
           <View style={styles.detailsRowContainer}>
             <Text style={styles.dateText}>
-              {formatShortDate(new Date(entry.createdAt))}
+              {formatShortDate(new Date(entry.entryDate))}
             </Text>
             <Text style={styles.previewText} numberOfLines={1}>
               {entry.content}

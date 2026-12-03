@@ -133,7 +133,7 @@ export default function EntryForm({
         title: title.trim(),
         content: content.trim(),
         // Only sent when changed, so a new entry otherwise gets the save time
-        ...(dateChanged && { createdAt: entryDate.toISOString() }),
+        ...(dateChanged && { entryDate: entryDate.toISOString() }),
       });
       // Safe Exit may have been pressed during the save; don't navigate back
       if (!isMounted.current) return;

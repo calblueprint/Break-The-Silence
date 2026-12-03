@@ -40,7 +40,7 @@ interface MonthSection {
 function groupByMonth(entries: JournalEntry[]): MonthSection[] {
   const sections: MonthSection[] = [];
   for (const entry of entries) {
-    const title = formatMonthYear(new Date(entry.createdAt));
+    const title = formatMonthYear(new Date(entry.entryDate));
     const last = sections[sections.length - 1];
     if (last && last.title === title) {
       last.data.push(entry);
@@ -67,7 +67,7 @@ export default function Journal() {
     const query = search.trim().toLowerCase();
     const filtered = entries.filter(
       entry =>
-        (!filterDate || isSameDay(new Date(entry.createdAt), filterDate)) &&
+        (!filterDate || isSameDay(new Date(entry.entryDate), filterDate)) &&
         (entry.title.toLowerCase().includes(query) ||
           entry.content.toLowerCase().includes(query)),
     );
@@ -98,6 +98,12 @@ export default function Journal() {
     setSelecting(false);
     setSelectedIds(new Set());
   };
+
+  // Unchecks everything when the filters change, so hidden entries can't be
+  // deleted by accident
+  useEffect(() => {
+    setSelectedIds(new Set());
+  }, [search, filterDate]);
 
   const selectedCount = selectedIds.size;
   const deleteLabel =

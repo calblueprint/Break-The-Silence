@@ -64,7 +64,7 @@ export default function CalendarSheet({
   }, [visible, selectedDate]);
 
   const entryDays = useMemo(
-    () => new Set(entries.map(entry => toDayKey(new Date(entry.createdAt)))),
+    () => new Set(entries.map(entry => toDayKey(new Date(entry.entryDate)))),
     [entries],
   );
 
