@@ -1,72 +1,85 @@
-import { StyleSheet, Text, View } from 'react-native';
+import type { IconName } from '@/components/Resources/ui';
+import { Pressable, ScrollView, Text, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { useRouter } from 'expo-router';
-import Button from '@/components/Button/Button';
+import { Feather } from '@expo/vector-icons';
 import colors from '@/styles/colors';
-import { typography } from '@/styles/typography';
+import styles from '@/styles/matchingStyles';
 
-export default function Tools() {
-  const router = useRouter();
-
+function HelpCard({
+  title,
+  subtitle,
+  icon,
+  background,
+  onPress,
+}: {
+  title: string;
+  subtitle: string;
+  icon: IconName;
+  background: string;
+  onPress: () => void;
+}) {
   return (
-    <SafeAreaView edges={['top']} style={styles.container}>
-      <View style={styles.header}>
-        <Text accessibilityRole="header" style={styles.title}>
-          Tools
-        </Text>
+    <Pressable
+      accessibilityRole="button"
+      onPress={onPress}
+      style={({ pressed }) => [
+        styles.card,
+        { padding: 0, overflow: 'hidden' },
+        pressed && styles.pressed,
+      ]}
+    >
+      <View style={[styles.art, { backgroundColor: background }]}>
+        <Feather name={icon} size={72} color={colors.primary} />
       </View>
-      <View style={styles.content}>
-        <View style={styles.buttonGroup}>
-          <Button
-            disabled={false}
-            text="Resources"
-            buttonStyle={styles.button}
-            titleStyle={styles.buttonTitle}
-            onPress={() => router.navigate('/tools/resources')}
-          />
-          <Button
-            disabled={false}
-            text="Guides"
-            buttonStyle={styles.button}
-            titleStyle={styles.buttonTitle}
-            onPress={() => router.navigate('/tools/guides')}
-          />
+      <View style={styles.listRow}>
+        <View style={styles.flex}>
+          <Text style={styles.heading}>{title}</Text>
+          <Text style={styles.small}>{subtitle}</Text>
+        </View>
+        <View
+          style={[
+            styles.iconCircle,
+            { backgroundColor: colors.primary, borderRadius: 20 },
+          ]}
+        >
+          <Feather name="arrow-right" size={20} color="#FFFFFF" />
         </View>
       </View>
-    </SafeAreaView>
+    </Pressable>
   );
 }
 
-const styles = StyleSheet.create({
-  container: {
-    flex: 1,
-    backgroundColor: colors.white,
-  },
-  header: {
-    paddingHorizontal: 20,
-    paddingTop: 8,
-    paddingBottom: 8,
-  },
-  title: {
-    ...typography.h2,
-    fontSize: 26,
-    color: colors.black,
-  },
-  content: {
-    flex: 1,
-    alignItems: 'center',
-    justifyContent: 'center',
-    padding: 24,
-  },
-  buttonGroup: {
-    width: '100%',
-    maxWidth: 360,
-    gap: 16,
-  },
-  button: {
-    minHeight: 64,
-  },
-  buttonTitle: {
-    ...typography.p1,
-  },
-});
+export default function HelpScreen() {
+  const router = useRouter();
+
+  return (
+    <SafeAreaView edges={['top']} style={styles.screen}>
+      <ScrollView contentContainerStyle={[styles.content, { paddingTop: 8 }]}>
+        <View style={[styles.group, { paddingRight: 56 }]}>
+          <Text
+            accessibilityRole="header"
+            style={[styles.title, { fontSize: 28 }]}
+          >
+            Help
+          </Text>
+          <Text style={styles.body}>What would you like to do?</Text>
+        </View>
+        <HelpCard
+          title="Find resources"
+          subtitle="Shelters, legal help and counseling near you"
+          icon="message-circle"
+          background="#FDE8D8"
+          onPress={() => router.navigate('/tools/resources')}
+        />
+        <HelpCard
+          title="Survivor toolkit"
+          subtitle="Guides to read at your own pace"
+          icon="shield"
+          background="#F1E3F7"
+          onPress={() => router.navigate('/tools/guides')}
+        />
+      </ScrollView>
+    </SafeAreaView>
+  );
+}
