@@ -2,7 +2,6 @@ import type { JournalEntry } from '@/types/journal';
 import { useEffect, useMemo, useState } from 'react';
 import {
   ActivityIndicator,
-  Alert,
   Image,
   Pressable,
   SectionList,
@@ -54,15 +53,7 @@ function groupByMonth(entries: JournalEntry[]): MonthSection[] {
 
 export default function Journal() {
   const router = useRouter();
-  const {
-    entries,
-    loading,
-    error,
-    refresh,
-    deleteEntry,
-    restoreEntries,
-    showToast,
-  } = useJournal();
+  const { entries, loading, error, refresh, deleteEntries } = useJournal();
   const [search, setSearch] = useState('');
   // Shows only entries from this day; null shows all entries
   const [filterDate, setFilterDate] = useState<Date | null>(null);
@@ -71,7 +62,6 @@ export default function Journal() {
   const [selecting, setSelecting] = useState(false);
   const [selectedIds, setSelectedIds] = useState<Set<string>>(new Set());
   const [confirmDeleteVisible, setConfirmDeleteVisible] = useState(false);
-  const [deleting, setDeleting] = useState(false);
 
   const sections = useMemo(() => {
     const query = search.trim().toLowerCase();
@@ -102,51 +92,11 @@ export default function Journal() {
       return next;
     });
 
-  const handleConfirmDelete = async () => {
-    setDeleting(true);
-    // Kept so Undo can re-create them
-    const toDelete = entries.filter(entry => selectedIds.has(entry.id));
-    const results = await Promise.allSettled(
-      toDelete.map(entry => deleteEntry(entry.id)),
-    );
-    const deleted = toDelete.filter(
-      (_, i) => results[i].status === 'fulfilled',
-    );
-    const failedIds = toDelete
-      .filter((_, i) => results[i].status === 'rejected')
-      .map(entry => entry.id);
-    setDeleting(false);
+  const handleConfirmDelete = () => {
+    deleteEntries([...selectedIds]);
     setConfirmDeleteVisible(false);
-    if (deleted.length > 0) {
-      showToast(
-        deleted.length === 1
-          ? 'Entry deleted'
-          : `${deleted.length} entries deleted`,
-        {
-          icon: 'trash',
-          actionText: 'Undo',
-          onAction: () => {
-            restoreEntries(deleted).catch(() =>
-              Alert.alert(
-                'Could not restore some entries',
-                'Please check your connection and try again.',
-              ),
-            );
-          },
-        },
-      );
-    }
-    if (failedIds.length > 0) {
-      // Keeps the ones that failed checked so the user can try again
-      setSelectedIds(new Set(failedIds));
-      Alert.alert(
-        'Could not delete some entries',
-        'Please check your connection and try again.',
-      );
-    } else {
-      setSelecting(false);
-      setSelectedIds(new Set());
-    }
+    setSelecting(false);
+    setSelectedIds(new Set());
   };
 
   const selectedCount = selectedIds.size;
@@ -402,14 +352,7 @@ export default function Journal() {
                 ? "This entry and its photos will be deleted for good. You can't get it back."
                 : "These entries and their photos will be deleted for good. You can't get them back."
             }
-            confirmText={
-              deleting
-                ? 'Deleting...'
-                : selectedCount === 1
-                  ? 'Delete entry'
-                  : deleteLabel
-            }
-            busy={deleting}
+            confirmText={selectedCount === 1 ? 'Delete entry' : deleteLabel}
             destructive
             onConfirm={handleConfirmDelete}
             onCancel={() => setConfirmDeleteVisible(false)}
