@@ -39,7 +39,7 @@ export default function EditEntry() {
 
   return (
     <EntryForm
-      date={new Date(entry.createdAt)}
+      date={new Date(entry.entryDate)}
       initialValues={{ title: entry.title, content: entry.content }}
       saveConfirm={{
         title: 'Edit this entry?',

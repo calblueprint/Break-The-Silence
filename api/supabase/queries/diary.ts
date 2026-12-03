@@ -6,17 +6,17 @@ interface DiaryRow {
   id: string;
   title: string | null;
   description: string | null;
-  created_at: string;
+  entry_date: string;
 }
 
-const DIARY_COLUMNS = 'id, title, description, created_at';
+const DIARY_COLUMNS = 'id, title, description, entry_date';
 
 function toJournalEntry(row: DiaryRow): JournalEntry {
   return {
     id: row.id,
     title: row.title ?? '',
     content: row.description ?? '',
-    createdAt: row.created_at,
+    entryDate: row.entry_date,
   };
 }
 
@@ -25,6 +25,7 @@ function toDiaryColumns(entry: Partial<NewJournalEntry>) {
   return {
     ...(entry.title !== undefined && { title: entry.title.trim() || null }),
     ...(entry.content !== undefined && { description: entry.content }),
+    ...(entry.entryDate !== undefined && { entry_date: entry.entryDate }),
   };
 }
 
@@ -36,7 +37,7 @@ export async function fetchDiaryEntries(): Promise<JournalEntry[]> {
   const { data, error } = await supabase
     .from('Diary')
     .select(DIARY_COLUMNS)
-    .order('created_at', { ascending: false });
+    .order('entry_date', { ascending: false });
 
   if (error) {
     throw new Error(`Error fetching diary entries: ${error.message}`);

@@ -6,8 +6,10 @@ import {
   useContext,
   useEffect,
   useMemo,
+  useRef,
   useState,
 } from 'react';
+import { Alert } from 'react-native';
 import Toast from '@/components/journal/Toast';
 import {
   createDiaryEntry,
@@ -17,6 +19,20 @@ import {
 } from '~/api/supabase/queries/diary';
 
 const TOAST_DURATION_MS = 3000;
+// Longer when there's a button like Undo, so there's time to tap it. Deleted
+// entries are only removed from Supabase once this runs out.
+const TOAST_WITH_ACTION_DURATION_MS = 8000;
+
+export interface ToastOptions {
+  icon?: 'check' | 'trash';
+  // Text button on the right, like "Undo"
+  actionText?: string;
+  onAction?: () => void;
+}
+
+interface ToastState extends ToastOptions {
+  message: string;
+}
 
 interface JournalContextValue {
   // Sorted newest first
@@ -32,9 +48,12 @@ interface JournalContextValue {
     updates: Partial<NewJournalEntry>,
   ) => Promise<JournalEntry>;
   deleteEntry: (id: string) => Promise<void>;
+  // Hides the entries and shows an Undo toast; they're only deleted in
+  // Supabase when the toast runs out, so Undo never has to re-create them.
+  deleteEntries: (ids: string[]) => void;
   getEntry: (id: string) => JournalEntry | undefined;
   // Shows a short message that stays visible across journal screens
-  showToast: (message: string) => void;
+  showToast: (message: string, options?: ToastOptions) => void;
 }
 
 interface JournalProviderProps {
@@ -49,13 +68,29 @@ export function JournalProvider({ children }: JournalProviderProps) {
   const [entries, setEntries] = useState<JournalEntry[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
-  const [toastMessage, setToastMessage] = useState<string | null>(null);
+  const [toast, setToast] = useState<ToastState | null>(null);
+  // Entries waiting to be deleted, hidden from screens
+  const [hiddenIds, setHiddenIds] = useState<Set<string>>(new Set());
+  // The batch that can still be undone
+  const pendingDelete = useRef<{
+    ids: string[];
+    timer: ReturnType<typeof setTimeout>;
+  } | null>(null);
 
   useEffect(() => {
-    if (!toastMessage) return;
-    const timer = setTimeout(() => setToastMessage(null), TOAST_DURATION_MS);
+    if (!toast) return;
+    const timer = setTimeout(
+      () => setToast(null),
+      toast.actionText ? TOAST_WITH_ACTION_DURATION_MS : TOAST_DURATION_MS,
+    );
     return () => clearTimeout(timer);
-  }, [toastMessage]);
+  }, [toast]);
+
+  const showToast = useCallback(
+    (message: string, options?: ToastOptions) =>
+      setToast({ message, ...options }),
+    [],
+  );
 
   const loadEntries = useCallback(async () => {
     try {
@@ -86,8 +121,9 @@ export function JournalProvider({ children }: JournalProviderProps) {
   const updateEntry = useCallback(
     async (id: string, updates: Partial<NewJournalEntry>) => {
       const updated = await updateDiaryEntry(id, updates);
+      // Re-sorts in case the entry's date changed
       setEntries(prev =>
-        prev.map(entry => (entry.id === id ? updated : entry)),
+        sortNewestFirst(prev.map(entry => (entry.id === id ? updated : entry))),
       );
       return updated;
     },
@@ -99,39 +135,105 @@ export function JournalProvider({ children }: JournalProviderProps) {
     setEntries(prev => prev.filter(entry => entry.id !== id));
   }, []);
 
+  // If the app closes before this runs, the entries are simply never deleted
+  const commitDelete = useCallback(async (ids: string[]) => {
+    const results = await Promise.allSettled(ids.map(deleteDiaryEntry));
+    const deleted = ids.filter((_, i) => results[i].status === 'fulfilled');
+    setEntries(prev => prev.filter(entry => !deleted.includes(entry.id)));
+    // Ones that failed show up again
+    setHiddenIds(prev => without(prev, ids));
+    if (deleted.length < ids.length) {
+      Alert.alert(
+        'Could not delete some entries',
+        'Please check your connection and try again.',
+      );
+    }
+  }, []);
+
+  const deleteEntries = useCallback(
+    (ids: string[]) => {
+      // Only one batch can be undone at a time, so the previous one goes now
+      if (pendingDelete.current) {
+        clearTimeout(pendingDelete.current.timer);
+        commitDelete(pendingDelete.current.ids);
+      }
+      const timer = setTimeout(() => {
+        pendingDelete.current = null;
+        commitDelete(ids);
+      }, TOAST_WITH_ACTION_DURATION_MS);
+      pendingDelete.current = { ids, timer };
+      setHiddenIds(prev => new Set([...prev, ...ids]));
+      showToast(
+        ids.length === 1 ? 'Entry deleted' : `${ids.length} entries deleted`,
+        {
+          icon: 'trash',
+          actionText: 'Undo',
+          onAction: () => {
+            clearTimeout(timer);
+            pendingDelete.current = null;
+            setHiddenIds(prev => without(prev, ids));
+          },
+        },
+      );
+    },
+    [commitDelete, showToast],
+  );
+
+  const visibleEntries = useMemo(
+    () => entries.filter(entry => !hiddenIds.has(entry.id)),
+    [entries, hiddenIds],
+  );
+
   const getEntry = useCallback(
-    (id: string) => entries.find(entry => entry.id === id),
-    [entries],
+    (id: string) => visibleEntries.find(entry => entry.id === id),
+    [visibleEntries],
   );
 
   const value = useMemo(
     () => ({
-      entries,
+      entries: visibleEntries,
       loading,
       error,
       refresh,
       addEntry,
       updateEntry,
       deleteEntry,
+      deleteEntries,
       getEntry,
-      showToast: setToastMessage,
+      showToast,
     }),
     [
-      entries,
+      visibleEntries,
       loading,
       error,
       refresh,
       addEntry,
       updateEntry,
       deleteEntry,
+      deleteEntries,
       getEntry,
+      showToast,
     ],
   );
 
   return (
     <JournalContext.Provider value={value}>
       {children}
-      {toastMessage ? <Toast message={toastMessage} /> : null}
+      {toast ? (
+        <Toast
+          {...toast}
+          // With no entries left there's no floating button to sit above
+          raised={visibleEntries.length > 0}
+          onAction={
+            toast.onAction
+              ? () => {
+                  setToast(null);
+                  toast.onAction?.();
+                }
+              : undefined
+          }
+        />
+      ) : null}
     </JournalContext.Provider>
   );
 }
@@ -146,6 +248,12 @@ export function useJournal() {
 
 function sortNewestFirst(entries: JournalEntry[]) {
   return [...entries].sort(
-    (a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime(),
+    (a, b) => new Date(b.entryDate).getTime() - new Date(a.entryDate).getTime(),
   );
+}
+
+function without(ids: Set<string>, toRemove: string[]) {
+  const next = new Set(ids);
+  toRemove.forEach(id => next.delete(id));
+  return next;
 }
