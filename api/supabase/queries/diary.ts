@@ -6,17 +6,19 @@ interface DiaryRow {
   id: string;
   title: string | null;
   description: string | null;
-  created_at: string;
+  entry_date: string;
+  deleted_at: string | null;
 }
 
-const DIARY_COLUMNS = 'id, title, description, created_at';
+const DIARY_COLUMNS = 'id, title, description, entry_date, deleted_at';
 
 function toJournalEntry(row: DiaryRow): JournalEntry {
   return {
     id: row.id,
     title: row.title ?? '',
     content: row.description ?? '',
-    createdAt: row.created_at,
+    entryDate: row.entry_date,
+    deletedAt: row.deleted_at,
   };
 }
 
@@ -25,18 +27,19 @@ function toDiaryColumns(entry: Partial<NewJournalEntry>) {
   return {
     ...(entry.title !== undefined && { title: entry.title.trim() || null }),
     ...(entry.content !== undefined && { description: entry.content }),
+    ...(entry.entryDate !== undefined && { entry_date: entry.entryDate }),
   };
 }
 
 // RLS limits every query below to the signed-in user's own rows, and user_id
 // defaults to auth.uid() on insert, so the app never sends a user ID.
 
-// Current user's entries, newest first
+// Current user's entries, newest first, including ones in Recently Deleted
 export async function fetchDiaryEntries(): Promise<JournalEntry[]> {
   const { data, error } = await supabase
     .from('Diary')
     .select(DIARY_COLUMNS)
-    .order('created_at', { ascending: false });
+    .order('entry_date', { ascending: false });
 
   if (error) {
     throw new Error(`Error fetching diary entries: ${error.message}`);
@@ -99,10 +102,26 @@ export async function updateDiaryEntry(
   return toJournalEntry(data);
 }
 
-export async function deleteDiaryEntry(id: string): Promise<void> {
-  const { error } = await supabase.from('Diary').delete().eq('id', id);
+// Moves entries to Recently Deleted, or back out of it when deletedAt is null
+export async function setDiaryEntriesDeletedAt(
+  ids: string[],
+  deletedAt: string | null,
+): Promise<void> {
+  const { error } = await supabase
+    .from('Diary')
+    .update({ deleted_at: deletedAt })
+    .in('id', ids);
 
   if (error) {
-    throw new Error(`Error deleting diary entry: ${error.message}`);
+    throw new Error(`Error updating diary entries: ${error.message}`);
+  }
+}
+
+// Erases entries for good
+export async function deleteDiaryEntries(ids: string[]): Promise<void> {
+  const { error } = await supabase.from('Diary').delete().in('id', ids);
+
+  if (error) {
+    throw new Error(`Error deleting diary entries: ${error.message}`);
   }
 }

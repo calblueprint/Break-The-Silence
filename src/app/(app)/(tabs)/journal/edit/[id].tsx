@@ -10,7 +10,7 @@ import colors from '@/styles/colors';
 export default function EditEntry() {
   const router = useRouter();
   const { id } = useLocalSearchParams<{ id: string }>();
-  const { getEntry, updateEntry, deleteEntry, loading, showToast } =
+  const { getEntry, updateEntry, deleteEntries, loading, showToast } =
     useJournal();
   const entry = getEntry(id);
   const [deleting, setDeleting] = useState(false);
@@ -39,7 +39,7 @@ export default function EditEntry() {
 
   return (
     <EntryForm
-      date={new Date(entry.createdAt)}
+      date={new Date(entry.entryDate)}
       initialValues={{ title: entry.title, content: entry.content }}
       saveConfirm={{
         title: 'Edit this entry?',
@@ -60,7 +60,7 @@ export default function EditEntry() {
       onDelete={async () => {
         setDeleting(true);
         try {
-          await deleteEntry(id);
+          await deleteEntries([id]);
         } catch (error) {
           if (isMounted.current) setDeleting(false);
           throw error;
