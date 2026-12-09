@@ -115,7 +115,6 @@ export default function Journal() {
       <View style={styles.headerContainer}>
         <View>
           <Text style={styles.titleText}>Diary</Text>
-          <Text style={styles.subtitleText}>Stored privately in this app</Text>
         </View>
       </View>
 
