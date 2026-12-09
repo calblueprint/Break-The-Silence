@@ -8,19 +8,37 @@ import {
   useMemo,
   useState,
 } from 'react';
+import { usePathname, useRouter } from 'expo-router';
 import Toast from '@/components/journal/Toast';
+import { daysUntilErased } from '@/utils/journalDates';
 import {
   createDiaryEntry,
-  deleteDiaryEntry,
+  deleteDiaryEntries,
   fetchDiaryEntries,
+  setDiaryEntriesDeletedAt,
   updateDiaryEntry,
 } from '~/api/supabase/queries/diary';
 
 const TOAST_DURATION_MS = 3000;
+// Longer when there's a button like Undo, so there's time to tap it
+const TOAST_WITH_ACTION_DURATION_MS = 8000;
+
+export interface ToastOptions {
+  icon?: 'check' | 'trash';
+  // Text button on the right, like "Undo"
+  actionText?: string;
+  onAction?: () => void;
+}
+
+interface ToastState extends ToastOptions {
+  message: string;
+}
 
 interface JournalContextValue {
-  // Sorted newest first
+  // Entries in the Diary, sorted newest first
   entries: JournalEntry[];
+  // Entries in Recently Deleted, also sorted newest first
+  deletedEntries: JournalEntry[];
   loading: boolean;
   // Set when loading entries fails; cleared by a successful refresh
   error: string | null;
@@ -31,10 +49,15 @@ interface JournalContextValue {
     id: string,
     updates: Partial<NewJournalEntry>,
   ) => Promise<JournalEntry>;
-  deleteEntry: (id: string) => Promise<void>;
+  // Moves the entries to Recently Deleted
+  deleteEntries: (ids: string[]) => Promise<void>;
+  // Moves the entries from Recently Deleted back to the Diary
+  restoreEntries: (ids: string[]) => Promise<void>;
+  // Erases the entries for good
+  eraseEntries: (ids: string[]) => Promise<void>;
   getEntry: (id: string) => JournalEntry | undefined;
   // Shows a short message that stays visible across journal screens
-  showToast: (message: string) => void;
+  showToast: (message: string, options?: ToastOptions) => void;
 }
 
 interface JournalProviderProps {
@@ -46,16 +69,27 @@ const JournalContext = createContext<JournalContextValue | null>(null);
 // Loads the signed-in user's Diary entries from Supabase and keeps them in
 // state so screens can read them synchronously after the first load.
 export function JournalProvider({ children }: JournalProviderProps) {
+  const router = useRouter();
+  const pathname = usePathname();
   const [entries, setEntries] = useState<JournalEntry[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
-  const [toastMessage, setToastMessage] = useState<string | null>(null);
+  const [toast, setToast] = useState<ToastState | null>(null);
 
   useEffect(() => {
-    if (!toastMessage) return;
-    const timer = setTimeout(() => setToastMessage(null), TOAST_DURATION_MS);
+    if (!toast) return;
+    const timer = setTimeout(
+      () => setToast(null),
+      toast.actionText ? TOAST_WITH_ACTION_DURATION_MS : TOAST_DURATION_MS,
+    );
     return () => clearTimeout(timer);
-  }, [toastMessage]);
+  }, [toast]);
+
+  const showToast = useCallback(
+    (message: string, options?: ToastOptions) =>
+      setToast({ message, ...options }),
+    [],
+  );
 
   const loadEntries = useCallback(async () => {
     try {
@@ -86,52 +120,152 @@ export function JournalProvider({ children }: JournalProviderProps) {
   const updateEntry = useCallback(
     async (id: string, updates: Partial<NewJournalEntry>) => {
       const updated = await updateDiaryEntry(id, updates);
+      // Re-sorts in case the entry's date changed
       setEntries(prev =>
-        prev.map(entry => (entry.id === id ? updated : entry)),
+        sortNewestFirst(prev.map(entry => (entry.id === id ? updated : entry))),
       );
       return updated;
     },
     [],
   );
 
-  const deleteEntry = useCallback(async (id: string) => {
-    await deleteDiaryEntry(id);
-    setEntries(prev => prev.filter(entry => entry.id !== id));
-  }, []);
+  const setDeletedAt = useCallback(
+    async (ids: string[], deletedAt: string | null) => {
+      const updatedIds = await setDiaryEntriesDeletedAt(ids, deletedAt);
+      setEntries(prev =>
+        prev.map(entry =>
+          updatedIds.includes(entry.id) ? { ...entry, deletedAt } : entry,
+        ),
+      );
+      return updatedIds;
+    },
+    [],
+  );
+
+  const restoreEntries = useCallback(
+    async (ids: string[]) => {
+      const restoredIds = await setDeletedAt(ids, null);
+      showToast(
+        restoredIds.length === 1
+          ? 'Entry restored to your diary'
+          : `${restoredIds.length} entries restored to your diary`,
+        {
+          actionText: 'View',
+          onAction: () =>
+            restoredIds.length === 1
+              ? router.push({
+                  pathname: '/journal/[id]',
+                  params: { id: restoredIds[0] },
+                })
+              : router.dismissTo('/journal'),
+        },
+      );
+    },
+    [setDeletedAt, showToast, router],
+  );
+
+  const deleteEntries = useCallback(
+    async (ids: string[]) => {
+      const deletedIds = await setDeletedAt(ids, new Date().toISOString());
+      showToast(
+        deletedIds.length === 1
+          ? 'Entry deleted'
+          : `${deletedIds.length} entries deleted`,
+        {
+          icon: 'trash',
+          actionText: 'View',
+          onAction: () => router.push('/journal/recently_deleted'),
+        },
+      );
+    },
+    [setDeletedAt, showToast, router],
+  );
+
+  const eraseEntries = useCallback(
+    async (ids: string[]) => {
+      const erasedIds = await deleteDiaryEntries(ids);
+      setEntries(prev => prev.filter(entry => !erasedIds.includes(entry.id)));
+      showToast(
+        erasedIds.length === 1
+          ? 'Entry permanently deleted'
+          : `${erasedIds.length} entries permanently deleted`,
+      );
+    },
+    [showToast],
+  );
+
+  const visibleEntries = useMemo(
+    () => entries.filter(entry => !entry.deletedAt),
+    [entries],
+  );
+
+  // Leaves out expired entries the daily erase job hasn't reached yet
+  const deletedEntries = useMemo(
+    () =>
+      entries.filter(
+        entry => entry.deletedAt && daysUntilErased(entry.deletedAt) > 0,
+      ),
+    [entries],
+  );
 
   const getEntry = useCallback(
-    (id: string) => entries.find(entry => entry.id === id),
-    [entries],
+    (id: string) => visibleEntries.find(entry => entry.id === id),
+    [visibleEntries],
   );
 
   const value = useMemo(
     () => ({
-      entries,
+      entries: visibleEntries,
+      deletedEntries,
       loading,
       error,
       refresh,
       addEntry,
       updateEntry,
-      deleteEntry,
+      deleteEntries,
+      restoreEntries,
+      eraseEntries,
       getEntry,
-      showToast: setToastMessage,
+      showToast,
     }),
     [
-      entries,
+      visibleEntries,
+      deletedEntries,
       loading,
       error,
       refresh,
       addEntry,
       updateEntry,
-      deleteEntry,
+      deleteEntries,
+      restoreEntries,
+      eraseEntries,
       getEntry,
+      showToast,
     ],
   );
 
   return (
     <JournalContext.Provider value={value}>
       {children}
-      {toastMessage ? <Toast message={toastMessage} /> : null}
+      {toast ? (
+        <Toast
+          {...toast}
+          // With no entries left there's no floating button to sit above,
+          // and Recently Deleted has none
+          raised={
+            visibleEntries.length > 0 &&
+            pathname !== '/journal/recently_deleted'
+          }
+          onAction={
+            toast.onAction
+              ? () => {
+                  setToast(null);
+                  toast.onAction?.();
+                }
+              : undefined
+          }
+        />
+      ) : null}
     </JournalContext.Provider>
   );
 }
@@ -146,6 +280,6 @@ export function useJournal() {
 
 function sortNewestFirst(entries: JournalEntry[]) {
   return [...entries].sort(
-    (a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime(),
+    (a, b) => new Date(b.entryDate).getTime() - new Date(a.entryDate).getTime(),
   );
 }
