@@ -10,12 +10,10 @@ import {
 } from 'react';
 import { useFocusEffect } from 'expo-router';
 import useIsMountedRef from '@/hooks/useIsMountedRef';
-import { getResourceCategories } from '@/utils/resourceCatalog';
 import { getResources } from '~/api/supabase/queries/resources';
 
 interface ResourcesContextValue {
   resources: ResourceWithDetails[];
-  categories: ReturnType<typeof getResourceCategories>;
   loading: boolean;
   refreshing: boolean;
   error: string | null;
@@ -53,20 +51,16 @@ export function ResourcesProvider({ children }: { children: ReactNode }) {
     }
   }, [isMounted]);
 
-  // Refresh on entering Resources; share the same catalog with category pages.
+  // Refresh on entering Resources; all its screens share this list.
   useFocusEffect(
     useCallback(() => {
       void refresh();
     }, [refresh]),
   );
 
-  const categories = useMemo(
-    () => getResourceCategories(resources),
-    [resources],
-  );
   const value = useMemo(
-    () => ({ resources, categories, loading, refreshing, error, refresh }),
-    [resources, categories, loading, refreshing, error, refresh],
+    () => ({ resources, loading, refreshing, error, refresh }),
+    [resources, loading, refreshing, error, refresh],
   );
 
   return (
