@@ -163,7 +163,9 @@ export function categoriesOf(resource: ResourceWithDetails) {
   return [
     ...new Set(
       resource.resource_category_map
-        .map(c => c.category.trim())
+        .map(({ category }) =>
+          same(category, 'Legal Services') ? 'Legal' : category.trim(),
+        )
         .filter(Boolean),
     ),
   ];
@@ -332,6 +334,7 @@ export function searchResources(
       r.address_confidential ? '' : formatAddress(r),
       serviceAreaLabel(r),
       ...categoriesOf(r),
+      ...r.resource_category_map.map(c => c.category),
     ]
       .join(' ')
       .toLowerCase()

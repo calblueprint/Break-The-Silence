@@ -63,25 +63,25 @@ export default function ResultsScreen() {
           const resource = resources.find(r => r.id === id);
           return resource ? [describeMatch(resource, matching.answers)] : [];
         })
-      : findMatches(resources, answers, scope);
+      : mode === 'all'
+        ? resources.map(resource => describeMatch(resource, null))
+        : findMatches(resources, answers, scope);
 
   const waiting =
     matching.loading || (resources.length === 0 && (loading || !!error));
-  const noMatches = !waiting && matches.length === 0 && mode !== 'saved';
+  const noMatches = matches.length === 0 && mode !== 'saved' && mode !== 'all';
   const place = formatLocation(answers.location);
   const near =
     [answers.location?.city, answers.location?.state]
       .filter(Boolean)
       .join(', ') || place;
   const wideCount =
-    mode === 'matches' || mode === 'all'
-      ? findMatches(resources, answers, 'wide').length
-      : 0;
+    mode === 'matches' ? findMatches(resources, answers, 'wide').length : 0;
   const nationalCount =
     mode === 'national'
       ? 0
       : findMatches(resources, answers, 'national').length;
-  const chips = summary(answers);
+  const chips = mode === 'all' ? [] : summary(answers);
   const editAnswers = () => router.push('/(app)/(tabs)/tools/resources/quiz');
   const show = (next: Mode) =>
     router.push({
@@ -181,7 +181,10 @@ export default function ResultsScreen() {
                 {titles[mode]}
               </Text>
               <Text style={styles.body}>
-                {mode === 'saved' || mode === 'national' || !place
+                {mode === 'all' ||
+                mode === 'saved' ||
+                mode === 'national' ||
+                !place
                   ? plural
                   : mode === 'wide'
                     ? `${plural} within ${WIDE_RADIUS_MILES} miles of ${place}`
@@ -220,6 +223,8 @@ export default function ResultsScreen() {
                   match={match}
                 />
               ))
+            ) : mode === 'all' ? (
+              <ResourceStatus title="No resources available" />
             ) : (
               <ResourceStatus
                 title="Nothing saved yet"
