@@ -44,6 +44,7 @@ export function MatchingProvider({ children }: { children: ReactNode }) {
     data: Stored;
     /** False if reading failed, so that stored data is never overwritten */
     persist: boolean;
+    needsSave: boolean;
   } | null>(null);
   const [error, setError] = useState<string | null>(null);
   const ready = key !== null && state?.key === key;
@@ -65,12 +66,12 @@ export function MatchingProvider({ children }: { children: ReactNode }) {
       .then(() => AsyncStorage.getItem(key))
       .then(saved => {
         const data = { ...empty, ...(saved ? JSON.parse(saved) : {}) };
-        if (active) setState({ key, data, persist: true });
+        if (active) setState({ key, data, persist: true, needsSave: false });
       })
       .catch(() => {
         if (!active) return;
         // The quiz still works; changes just aren't kept after leaving.
-        setState({ key, data: empty, persist: false });
+        setState({ key, data: empty, persist: false, needsSave: false });
         setError('Couldn’t load your saved resources.');
       });
     return () => {
@@ -78,22 +79,31 @@ export function MatchingProvider({ children }: { children: ReactNode }) {
     };
   }, [key]);
 
+  useEffect(() => {
+    if (!state?.needsSave || state.key !== key) return;
+    let active = true;
+    storageQueue = storageQueue
+      .then(() => AsyncStorage.setItem(state.key, JSON.stringify(state.data)))
+      .then(() => {
+        if (active) setError(null);
+      })
+      .catch(() => {
+        if (active) setError('Couldn’t save on this device. Please try again.');
+      });
+    return () => {
+      active = false;
+    };
+  }, [key, state]);
+
   const update = useCallback(
     (change: (data: Stored) => Stored) => {
       setState(previous => {
         if (!previous || previous.key !== key) return previous;
-        const data = change(previous.data);
-        if (previous.persist) {
-          storageQueue = storageQueue
-            .then(() =>
-              AsyncStorage.setItem(previous.key, JSON.stringify(data)),
-            )
-            .then(() => setError(null))
-            .catch(() =>
-              setError('Couldn’t save on this device. Please try again.'),
-            );
-        }
-        return { ...previous, data };
+        return {
+          ...previous,
+          data: change(previous.data),
+          needsSave: previous.persist,
+        };
       });
     },
     [key],
@@ -105,8 +115,10 @@ export function MatchingProvider({ children }: { children: ReactNode }) {
       ...data,
       loading: !ready,
       error,
-      saveAnswers: answers =>
-        update(d => ({ ...d, answers, answeredAt: new Date().toISOString() })),
+      saveAnswers: answers => {
+        const answeredAt = new Date().toISOString();
+        update(d => ({ ...d, answers, answeredAt }));
+      },
       isSaved: id => data.savedIds.includes(id),
       toggleSaved: id =>
         update(d => ({

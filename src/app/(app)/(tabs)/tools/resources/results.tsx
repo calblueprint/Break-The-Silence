@@ -38,14 +38,14 @@ const titles: Record<Mode, string> = {
 };
 
 function summary(answers: QuizAnswers) {
-  const options = aboutGroups.flatMap(g => g.options);
   return [
     formatLocation(answers.location),
     ...answers.needs.map(n => needFor(n)?.short ?? n),
-    ...Object.values(answers.about)
-      .flat()
-      .filter(value => !value.startsWith('none:'))
-      .map(value => options.find(o => o.value === value)?.label ?? ''),
+    ...aboutGroups.flatMap(({ key, options }) =>
+      (answers.about[key] ?? [])
+        .filter(value => !value.startsWith('none:'))
+        .map(value => options.find(o => o.value === value)?.label ?? ''),
+    ),
   ].filter(Boolean);
 }
 
