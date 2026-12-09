@@ -106,22 +106,40 @@ export async function updateDiaryEntry(
 export async function setDiaryEntriesDeletedAt(
   ids: string[],
   deletedAt: string | null,
-): Promise<void> {
-  const { error } = await supabase
+): Promise<string[]> {
+  const query = supabase
     .from('Diary')
     .update({ deleted_at: deletedAt })
     .in('id', ids);
+  const { data, error } = await (
+    deletedAt === null
+      ? query.not('deleted_at', 'is', null)
+      : query.is('deleted_at', null)
+  ).select('id');
 
   if (error) {
     throw new Error(`Error updating diary entries: ${error.message}`);
   }
+  if (!data.length) {
+    throw new Error('No diary entries were updated.');
+  }
+  return data.map(entry => entry.id as string);
 }
 
 // Erases entries for good
-export async function deleteDiaryEntries(ids: string[]): Promise<void> {
-  const { error } = await supabase.from('Diary').delete().in('id', ids);
+export async function deleteDiaryEntries(ids: string[]): Promise<string[]> {
+  const { data, error } = await supabase
+    .from('Diary')
+    .delete()
+    .in('id', ids)
+    .not('deleted_at', 'is', null)
+    .select('id');
 
   if (error) {
     throw new Error(`Error deleting diary entries: ${error.message}`);
   }
+  if (!data.length) {
+    throw new Error('No diary entries were permanently deleted.');
+  }
+  return data.map(entry => entry.id as string);
 }

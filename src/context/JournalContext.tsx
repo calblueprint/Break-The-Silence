@@ -131,30 +131,31 @@ export function JournalProvider({ children }: JournalProviderProps) {
 
   const setDeletedAt = useCallback(
     async (ids: string[], deletedAt: string | null) => {
-      await setDiaryEntriesDeletedAt(ids, deletedAt);
+      const updatedIds = await setDiaryEntriesDeletedAt(ids, deletedAt);
       setEntries(prev =>
         prev.map(entry =>
-          ids.includes(entry.id) ? { ...entry, deletedAt } : entry,
+          updatedIds.includes(entry.id) ? { ...entry, deletedAt } : entry,
         ),
       );
+      return updatedIds;
     },
     [],
   );
 
   const restoreEntries = useCallback(
     async (ids: string[]) => {
-      await setDeletedAt(ids, null);
+      const restoredIds = await setDeletedAt(ids, null);
       showToast(
-        ids.length === 1
+        restoredIds.length === 1
           ? 'Entry restored to your diary'
-          : `${ids.length} entries restored to your diary`,
+          : `${restoredIds.length} entries restored to your diary`,
         {
           actionText: 'View',
           onAction: () =>
-            ids.length === 1
+            restoredIds.length === 1
               ? router.push({
                   pathname: '/journal/[id]',
-                  params: { id: ids[0] },
+                  params: { id: restoredIds[0] },
                 })
               : router.dismissTo('/journal'),
         },
@@ -165,9 +166,11 @@ export function JournalProvider({ children }: JournalProviderProps) {
 
   const deleteEntries = useCallback(
     async (ids: string[]) => {
-      await setDeletedAt(ids, new Date().toISOString());
+      const deletedIds = await setDeletedAt(ids, new Date().toISOString());
       showToast(
-        ids.length === 1 ? 'Entry deleted' : `${ids.length} entries deleted`,
+        deletedIds.length === 1
+          ? 'Entry deleted'
+          : `${deletedIds.length} entries deleted`,
         {
           icon: 'trash',
           actionText: 'View',
@@ -180,12 +183,12 @@ export function JournalProvider({ children }: JournalProviderProps) {
 
   const eraseEntries = useCallback(
     async (ids: string[]) => {
-      await deleteDiaryEntries(ids);
-      setEntries(prev => prev.filter(entry => !ids.includes(entry.id)));
+      const erasedIds = await deleteDiaryEntries(ids);
+      setEntries(prev => prev.filter(entry => !erasedIds.includes(entry.id)));
       showToast(
-        ids.length === 1
+        erasedIds.length === 1
           ? 'Entry permanently deleted'
-          : `${ids.length} entries permanently deleted`,
+          : `${erasedIds.length} entries permanently deleted`,
       );
     },
     [showToast],
