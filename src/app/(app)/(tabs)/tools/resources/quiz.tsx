@@ -198,7 +198,8 @@ function Quiz({ initial }: { initial: QuizAnswers }) {
                 </Text>
               ) : null}
               <Note>
-                Your location is only used for this search. It isn’t saved.
+                We save your ZIP code or city on this device. We discard precise
+                GPS coordinates after looking up your ZIP code.
               </Note>
               <View style={[styles.card, styles.between]}>
                 <View style={styles.flex}>
