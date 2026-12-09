@@ -39,6 +39,7 @@ export default function DeletedEntrySheet({
     <PopupModal
       visible={entry !== null}
       variant={confirming ? 'dialog' : 'sheet'}
+      animationType="none"
       onRequestClose={() => {
         if (!busy) onClose();
       }}

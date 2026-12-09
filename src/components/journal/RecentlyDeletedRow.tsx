@@ -1,3 +1,4 @@
+import type { StyleProp, ViewStyle } from 'react-native';
 import { Pressable, Text, View } from 'react-native';
 import { useRouter } from 'expo-router';
 import { Feather } from '@expo/vector-icons';
@@ -7,10 +8,13 @@ import { recentlyDeletedRowStyles as styles } from './styles';
 
 interface RecentlyDeletedRowProps {
   count: number;
+  style?: StyleProp<ViewStyle>;
 }
 
-// Link to Recently Deleted on the empty Diary, where there's no trash button
-export default function RecentlyDeletedRow({ count }: RecentlyDeletedRowProps) {
+export default function RecentlyDeletedRow({
+  count,
+  style,
+}: RecentlyDeletedRowProps) {
   const router = useRouter();
   const countText = count === 1 ? '1 entry' : `${count} entries`;
   return (
@@ -18,14 +22,12 @@ export default function RecentlyDeletedRow({ count }: RecentlyDeletedRowProps) {
       onPress={() => router.push('/journal/recently_deleted')}
       style={({ pressed }) => [
         styles.rowContainer,
+        style,
         pressed && styles.rowPressedContainer,
       ]}
       accessibilityRole="button"
       accessibilityLabel={`Recently deleted, ${countText}`}
     >
-      <View style={styles.iconCircle}>
-        <Feather name="trash-2" size={18} color={colors.actionPrimary} />
-      </View>
       <View style={styles.textContainer}>
         <Text style={styles.titleText}>Recently deleted</Text>
         <Text style={styles.detailsText}>

@@ -1,4 +1,5 @@
 import type { ReactNode } from 'react';
+import type { ModalProps } from 'react-native';
 import { Modal, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import SafeExitButton from '@/components/SafeExitButton';
@@ -6,8 +7,8 @@ import { popupModalStyles as styles } from './styles';
 
 interface PopupModalProps {
   visible: boolean;
-  // Centered dialog, or a sheet that slides up from the bottom
   variant?: 'dialog' | 'sheet';
+  animationType?: ModalProps['animationType'];
   onRequestClose: () => void;
   children: ReactNode;
 }
@@ -17,6 +18,7 @@ interface PopupModalProps {
 export default function PopupModal({
   visible,
   variant = 'dialog',
+  animationType = variant === 'sheet' ? 'slide' : 'fade',
   onRequestClose,
   children,
 }: PopupModalProps) {
@@ -27,7 +29,7 @@ export default function PopupModal({
       visible={visible}
       transparent
       statusBarTranslucent
-      animationType={variant === 'sheet' ? 'slide' : 'fade'}
+      animationType={animationType}
       onRequestClose={onRequestClose}
     >
       <View

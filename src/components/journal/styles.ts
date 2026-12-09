@@ -270,6 +270,10 @@ export const journalListStyles = StyleSheet.create({
   welcomeContainer: {
     alignItems: 'center',
     paddingTop: 64,
+    paddingBottom: 16,
+  },
+  welcomeRecentlyDeletedRow: {
+    marginTop: 32,
   },
   welcomeIconCircle: {
     width: 100,
@@ -604,14 +608,13 @@ export const entryCardStyles = StyleSheet.create({
   },
 });
 
-// Link to Recently Deleted on the empty Diary
 export const recentlyDeletedRowStyles = StyleSheet.create({
   rowContainer: {
     alignSelf: 'stretch',
     flexDirection: 'row',
     alignItems: 'center',
     columnGap: 12,
-    marginTop: 32,
+    marginTop: 12,
     padding: 16,
     borderRadius: 16,
     borderWidth: 1,
@@ -620,14 +623,6 @@ export const recentlyDeletedRowStyles = StyleSheet.create({
   },
   rowPressedContainer: {
     backgroundColor: colors.slate100,
-  },
-  iconCircle: {
-    width: 40,
-    height: 40,
-    borderRadius: 20,
-    alignItems: 'center',
-    justifyContent: 'center',
-    backgroundColor: colors.primaryLight,
   },
   textContainer: {
     flex: 1,
@@ -662,7 +657,7 @@ export const popupModalStyles = StyleSheet.create({
   // Matches the Safe Exit button's position in the tabs layout
   safeExitButton: {
     position: 'absolute',
-    right: 16,
+    right: 20,
   },
 });
 

@@ -4,6 +4,7 @@ import {
   Alert,
   Image,
   Pressable,
+  ScrollView,
   SectionList,
   Text,
   TextInput,
@@ -137,7 +138,7 @@ export default function Journal() {
           />
         </View>
       ) : entries.length === 0 ? (
-        <View style={styles.welcomeContainer}>
+        <ScrollView contentContainerStyle={styles.welcomeContainer}>
           <View style={styles.welcomeIconCircle}>
             <Feather name="book" size={40} color={colors.actionPrimary} />
           </View>
@@ -160,10 +161,11 @@ export default function Journal() {
           <Text style={styles.welcomePromptText}>
             What&apos;s on your mind today?
           </Text>
-          {deletedEntries.length > 0 ? (
-            <RecentlyDeletedRow count={deletedEntries.length} />
-          ) : null}
-        </View>
+          <RecentlyDeletedRow
+            count={deletedEntries.length}
+            style={styles.welcomeRecentlyDeletedRow}
+          />
+        </ScrollView>
       ) : (
         <>
           <View style={styles.searchRowContainer}>
@@ -195,15 +197,6 @@ export default function Journal() {
               <Image source={FilterIcon} style={styles.filterIcon} />
             </Pressable>
             <Pressable
-              onPress={() => router.push('/journal/recently_deleted')}
-              hitSlop={8}
-              style={styles.filterButtonContainer}
-              accessibilityRole="button"
-              accessibilityLabel="Recently deleted"
-            >
-              <Feather name="trash-2" size={20} color={colors.actionPrimary} />
-            </Pressable>
-            <Pressable
               onPress={toggleSelecting}
               hitSlop={8}
               style={styles.selectButtonContainer}
@@ -233,6 +226,7 @@ export default function Journal() {
               <Feather name="x" size={14} color={colors.actionPrimary} />
             </Pressable>
           ) : null}
+          <RecentlyDeletedRow count={deletedEntries.length} />
           <SectionList
             sections={sections}
             keyExtractor={entry => entry.id}
